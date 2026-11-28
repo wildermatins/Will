@@ -37,7 +37,7 @@ import urllib.request
 import uuid
 import xml.etree.ElementTree as ET
 
-VERSAO = "1.4"
+VERSAO = "1.5"
 
 USUARIO_PADRAO = "admin"
 # Senhas de fábrica comuns em câmeras Yoosee e similares ("" = senha vazia).
@@ -493,7 +493,7 @@ def tirar_foto(url, destino):
         cmd = [ffmpeg, "-y", "-loglevel", "error", "-rtsp_transport", transporte,
                "-i", url, "-frames:v", "1", "-q:v", "2", destino]
         try:
-            r = subprocess.run(cmd, capture_output=True, text=True, timeout=25)
+            r = subprocess.run(cmd, capture_output=True, text=True, timeout=40)
         except subprocess.TimeoutExpired:
             erro = "a câmera demorou demais para mandar a imagem"
             continue
@@ -574,7 +574,8 @@ def _eh_falha(status, raiz):
 
 
 def _falha_de_senha(status, raiz):
-    if status == 401:
+    # Sem resposta também conta: algumas câmeras fecham a conexão em vez de pedir senha.
+    if status in (None, 401) or raiz is None:
         return True
     falha_xml = achar(raiz, "Fault")
     if falha_xml is None:
@@ -660,7 +661,7 @@ def enderecos_onvif(ip, portas_abertas, descobertos):
     return unicos
 
 
-def testar_onvif(ip, portas_abertas, descobertos, usuario, senhas):
+def testar_onvif(ip, portas_abertas, descobertos, usuario, senhas, permitir_senha=False):
     resultado = {"endereco": None, "fabricante": None, "modelo": None, "firmware": None,
                  "precisa_senha": None, "senha": None, "origem_senha": None, "sem_acesso": False,
                  "perfis": [], "url_video": None, "ptz": False, "url_ptz": None,
@@ -669,6 +670,11 @@ def testar_onvif(ip, portas_abertas, descobertos, usuario, senhas):
     for url in enderecos_onvif(ip, portas_abertas, descobertos):
         candidata = Onvif(url, usuario, senhas)
         if candidata.acertar_relogio():
+            cam = candidata
+            break
+        # Algumas câmeras exigem senha até para dizer a hora. Só tentamos com senha
+        # quando já temos certeza de que é a câmera (o vídeo funcionou ou o IP foi informado).
+        if permitir_senha and candidata.chamar("<tds:GetDeviceInformation/>") is not None:
             cam = candidata
             break
     if cam is None:
@@ -956,7 +962,8 @@ O que verificar:
             if s not in vistos:
                 vistos.add(s)
                 senhas_unicas.append((s, origem))
-        onvif = testar_onvif(ip, portas, descobertos.get(ip, []), args.usuario, senhas_unicas)
+        onvif = testar_onvif(ip, portas, descobertos.get(ip, []), args.usuario, senhas_unicas,
+                             permitir_senha=bool(rtsp["fluxos"]) or ip == args.ip)
         cam = onvif.pop("_cam", None)
         motor_testado = None
         if onvif["endereco"]:
@@ -988,10 +995,15 @@ O que verificar:
         foto = None
         if rtsp["fluxos"] and not args.sem_foto:
             titulo(f"4. Foto de teste de {ip}")
-            url = montar_url_rtsp(ip, rtsp["porta"], rtsp["fluxos"][0]["caminho"],
-                                  args.usuario, rtsp["senha"])
             destino = os.path.join(pasta, f"foto_camera_{ip.replace('.', '_')}.jpg")
-            foto, erro = tirar_foto(url, destino)
+            info("Aguardando a câmera e pedindo uma imagem (pode levar até 1 minuto)...")
+            foto, erro = None, None
+            for fluxo in reversed(rtsp["fluxos"]):  # o fluxo mais leve primeiro
+                time.sleep(3)
+                url = montar_url_rtsp(ip, rtsp["porta"], fluxo["caminho"], args.usuario, rtsp["senha"])
+                foto, erro = tirar_foto(url, destino)
+                if foto:
+                    break
             if foto:
                 ok(f"Foto salva em {foto}")
                 if "storage" in foto:
