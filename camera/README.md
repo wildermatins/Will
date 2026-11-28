@@ -142,3 +142,50 @@ cd ~/Will && git pull
 
 Configurações → Aplicativos → Termux → Bateria → **Sem restrições**. A central também
 pede ao Android para não dormir (`termux-wake-lock`) enquanto estiver ligada.
+
+## Gravação por movimento no Google Drive
+
+Com a central ligada, o S20 FE:
+
+1. analisa o vídeo leve (2 imagens por segundo, bem pequenas) procurando movimento.
+   Ignora mudanças de luz (lâmpada, modo noturno) e o giro do próprio motor;
+2. guarda os últimos 15 minutos do vídeo HD em pedaços de 10 s (memória curta);
+3. quando o movimento termina, junta os pedaços num MP4 (H264 + áudio AAC) que começa
+   5 s antes e termina 8 s depois;
+4. envia para o Google Drive em `Cachorrinhas/AAAA-MM-DD/` e apaga do Drive os vídeos
+   com mais de 14 dias. Se a internet cair, os vídeos esperam no celular.
+
+O painel mostra o quadro **Gravações**, com o movimento atual, os vídeos de hoje,
+o estado do Drive e um botão para **pausar** (por exemplo, quando você está em casa).
+
+### Conectar o Google Drive (uma vez)
+
+```sh
+pkg install -y rclone
+rclone config
+```
+
+Responda assim:
+
+| Pergunta | Resposta |
+|---|---|
+| `n) New remote` | `n` |
+| `name>` | `drive` |
+| `Storage>` | `drive` |
+| `client_id>` e `client_secret>` | só Enter |
+| `scope>` | `drive.file` (o rclone só enxerga os arquivos que ele mesmo criar) |
+| `service_account_file>` | só Enter |
+| `Edit advanced config?` | `n` |
+| `Use web browser to automatically authenticate?` | `y` |
+
+Aparece um link `http://127.0.0.1:53682/auth?...`. Segure o dedo sobre ele no Termux,
+copie, abra no Chrome do S20 FE, entre na sua conta Google e toque em **Permitir**.
+Volte ao Termux, responda `n` para *Shared Drive*, `y` para salvar e `q` para sair.
+Depois reinicie a central (Volume para baixo + C e `python central.py`).
+
+### Ajustes
+
+As opções ficam em `~/.camera-cachorrinhas/config.json`, numa seção `"gravacao"`
+(ex.: `"dias_no_drive": 30`, `"fracao_minima": 0.005` para ficar mais sensível).
+A lista completa está no começo de `gravador.py`. Para rodar sem gravar:
+`python central.py --sem-gravacao`.

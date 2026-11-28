@@ -76,6 +76,20 @@
   .dica { font-size: .85rem; color: var(--suave); margin: 14px 2px 0; }
   .dica a { color: var(--destaque); }
   h2 { font-size: 1rem; margin: 0 0 4px; }
+  .cartao + .cartao { margin-top: 12px; }
+  .cabeca { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 8px; }
+  .chave {
+    border: 1px solid var(--borda); background: var(--botao); color: var(--texto); font: inherit; font-size: .85rem;
+    padding: 6px 12px; border-radius: 999px; cursor: pointer;
+  }
+  .chave[aria-pressed="true"] { background: var(--destaque); color: var(--destaque-texto); border-color: transparent; font-weight: 600; }
+  dl.dados { display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; margin: 0; font-size: .92rem; }
+  dl.dados dt { color: var(--suave); }
+  dl.dados dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+  .medidor { height: 6px; border-radius: 3px; background: var(--botao); overflow: hidden; margin: 10px 0 2px; }
+  .medidor span { display: block; height: 100%; width: 0; background: var(--destaque); transition: width .4s; }
+  #grav-aviso { font-size: .85rem; color: var(--aviso); margin: 10px 0 0; }
+  #grav-aviso:empty { display: none; }
 </style>
 </head>
 <body>
@@ -97,9 +111,9 @@
     <div>
       <span class="rotulo">Passos</span>
       <div class="grupo" role="group" aria-label="Passos por toque">
-        <button type="button" data-passos="1" aria-pressed="true">1</button>
-        <button type="button" data-passos="3" aria-pressed="false">3</button>
-        <button type="button" data-passos="6" aria-pressed="false">6</button>
+        <button type="button" data-passos="2" aria-pressed="true">2</button>
+        <button type="button" data-passos="5" aria-pressed="false">5</button>
+        <button type="button" data-passos="10" aria-pressed="false">10</button>
       </div>
     </div>
   </div>
@@ -120,6 +134,22 @@
     <p id="msg-motor" role="status"></p>
   </section>
 
+  <section class="cartao" aria-labelledby="titulo-grav" id="cartao-grav" hidden>
+    <div class="cabeca">
+      <h2 id="titulo-grav">Gravações</h2>
+      <button type="button" class="chave" id="grav-chave" aria-pressed="true">Gravando</button>
+    </div>
+    <dl class="dados">
+      <dt>Agora</dt><dd id="grav-agora">—</dd>
+      <dt>Hoje</dt><dd id="grav-hoje">—</dd>
+      <dt>Último vídeo</dt><dd id="grav-ultimo">—</dd>
+      <dt>Google Drive</dt><dd id="grav-drive">—</dd>
+      <dt>No Drive</dt><dd id="grav-total">—</dd>
+    </dl>
+    <div class="medidor" aria-hidden="true"><span id="grav-medidor"></span></div>
+    <p id="grav-aviso" role="status"></p>
+  </section>
+
   <p class="dica">
     A imagem não apareceu? Toque no vídeo para dar play, ou abra o
     <a id="link-alternativo" href="#" target="_blank" rel="noopener">modo alternativo</a> (sem som).
@@ -129,7 +159,7 @@
   const host = location.hostname;
   let portas = { webrtc: 8889, hls: 8888 };
   let caminho = "sala_leve";
-  let passos = 1;
+  let passos = 2;
   let total = { x: 0, y: 0 };
 
   const player = document.getElementById("player");
@@ -184,6 +214,32 @@
     if (mapa[e.key]) { e.preventDefault(); mover(mapa[e.key]); }
   });
 
+  const gChave = document.getElementById("grav-chave");
+  function mostrarGravacao(g) {
+    const cartao = document.getElementById("cartao-grav");
+    if (!g) { cartao.hidden = true; return; }
+    cartao.hidden = false;
+    gChave.setAttribute("aria-pressed", String(g.ativo));
+    gChave.textContent = g.ativo ? "Gravando" : "Pausado";
+    const t = (id, v) => document.getElementById(id).textContent = v;
+    t("grav-agora", !g.ativo ? "gravação pausada" : g.gravando_agora ? "movimento! gravando…" : "tudo calmo");
+    t("grav-hoje", `${g.videos_hoje} vídeo${g.videos_hoje === 1 ? "" : "s"}`);
+    t("grav-ultimo", g.ultimo_video ? `${g.ultimo_video.hora} · ${g.ultimo_video.mb} MB${g.ultimo_video.enviado ? " · no Drive ✓" : ""}` : "nenhum ainda");
+    const fila = g.fila_envio ? ` (${g.fila_envio} na fila)` : "";
+    t("grav-drive", (g.drive === "ok" ? "conectado ✓" : g.drive) + fila);
+    t("grav-total", g.total_drive ? `${g.total_drive.videos} vídeos · ${g.total_drive.gb} GB` : "—");
+    document.getElementById("grav-medidor").style.width = Math.min(100, g.movimento_agora * 10) + "%";
+    const erros = Object.entries(g.erros || {}).map(([k, v]) => `${k}: ${v}`);
+    t("grav-aviso", erros.join(" · "));
+  }
+  gChave.addEventListener("click", async () => {
+    const ativo = gChave.getAttribute("aria-pressed") !== "true";
+    try {
+      const r = await fetch("/api/gravacao", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ativo }) });
+      if (r.ok) mostrarGravacao(await r.json());
+    } catch (e) { /* o próximo estado corrige a tela */ }
+  });
+
   async function atualizarEstado() {
     try {
       const r = await fetch("/api/estado", { cache: "no-store" });
@@ -193,6 +249,7 @@
       statusTexto.textContent = `câmera ${e.ip_camera}`;
       botoesMotor.forEach(b => b.disabled = !e.motor);
       if (!e.motor) aviso("Motor não conectado: só a imagem está disponível.", true);
+      mostrarGravacao(e.gravacao);
       return true;
     } catch (err) {
       statusEl.className = "erro";
@@ -202,7 +259,7 @@
   }
 
   atualizarEstado().then(carregarVideo);
-  setInterval(atualizarEstado, 15000);
+  setInterval(atualizarEstado, 3000);
 </script>
 </body>
 </html>

@@ -27,6 +27,7 @@ import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from controle_motor import Motor
+from gravador import Gravador
 from teste_camera import descobrir_ip_local, rtsp_describe, testar_onvif
 
 AQUI = os.path.dirname(os.path.abspath(__file__))
@@ -38,7 +39,8 @@ PORTA_PAINEL = 8080
 PORTA_WEBRTC = 8889
 PORTA_HLS = 8888
 PORTA_RTSP = 8554
-MAX_PASSOS = 10
+MAX_PASSOS = 20
+SEGUNDOS_POR_PASSO = 0.5
 
 DIRECOES = {"d": (1, 0), "a": (-1, 0), "w": (0, 1), "s": (0, -1)}
 
@@ -154,6 +156,7 @@ def iniciar_mediamtx(cfg, ip_central):
 
 class Estado:
     motor = None
+    gravador = None
     trava_motor = threading.Lock()
     ip_central = None
     ip_camera = None
@@ -161,7 +164,10 @@ class Estado:
 
 def mover_em_segundo_plano(dx, dy, quantidade):
     try:
-        Estado.motor.passos(dx, dy, quantidade)
+        if Estado.gravador:
+            # a imagem inteira muda quando a câmera gira: isso não é movimento das cachorrinhas
+            Estado.gravador.ignorar_movimento(quantidade * SEGUNDOS_POR_PASSO + 4)
+        Estado.motor.passos(dx, dy, quantidade, intervalo=SEGUNDOS_POR_PASSO)
     finally:
         Estado.trava_motor.release()
 
@@ -196,17 +202,29 @@ class Painel(BaseHTTPRequestHandler):
                 "ip_central": Estado.ip_central,
                 "ip_camera": Estado.ip_camera,
                 "portas": {"webrtc": PORTA_WEBRTC, "hls": PORTA_HLS, "rtsp": PORTA_RTSP},
+                "gravacao": Estado.gravador.estado() if Estado.gravador else None,
             })
         else:
             self._json(404, {"erro": "não encontrado"})
 
+    def _ler_json(self):
+        tamanho = min(int(self.headers.get("Content-Length") or 0), 1024)
+        return json.loads(self.rfile.read(tamanho) or b"{}")
+
     def do_POST(self):
         caminho = urllib.parse.urlsplit(self.path).path
+        if caminho == "/api/gravacao":
+            if Estado.gravador is None:
+                return self._json(503, {"erro": "gravação desligada"})
+            try:
+                Estado.gravador.definir_ativo(bool(self._ler_json()["ativo"]))
+            except (ValueError, KeyError, TypeError):
+                return self._json(400, {"erro": "pedido inválido"})
+            return self._json(200, Estado.gravador.estado())
         if caminho != "/api/mover":
             return self._json(404, {"erro": "não encontrado"})
         try:
-            tamanho = min(int(self.headers.get("Content-Length") or 0), 1024)
-            pedido = json.loads(self.rfile.read(tamanho) or b"{}")
+            pedido = self._ler_json()
             dx, dy = DIRECOES[pedido.get("dir")]
             quantidade = max(1, min(int(pedido.get("passos", 1)), MAX_PASSOS))
         except (ValueError, KeyError, TypeError):
@@ -232,6 +250,7 @@ def main():
     parser = argparse.ArgumentParser(description="Central da câmera das cachorrinhas.")
     parser.add_argument("--reconfigurar", action="store_true", help="pergunta o IP e a senha de novo")
     parser.add_argument("--sem-video", action="store_true", help="não inicia o MediaMTX (só o motor)")
+    parser.add_argument("--sem-gravacao", action="store_true", help="não grava os movimentos")
     args = parser.parse_args()
 
     print("Central da câmera das cachorrinhas")
@@ -247,6 +266,17 @@ def main():
         mediamtx = iniciar_mediamtx(cfg, Estado.ip_central)
         if mediamtx is None:
             return 2
+
+    if mediamtx and not args.sem_gravacao:
+        print("Ligando a gravação por movimento...")
+
+        def entrada(caminho):
+            return ["-rtsp_transport", "tcp", "-i", f"rtsp://127.0.0.1:{PORTA_RTSP}/{caminho}"]
+
+        Estado.gravador = Gravador(cfg.get("gravacao"), entrada("sala"), entrada("sala_leve"), PASTA,
+                                   log=lambda texto: print(f"  [gravação] {texto}"))
+        if not Estado.gravador.iniciar():
+            Estado.gravador = None
 
     print("Conectando ao motor...")
     onvif = testar_onvif(cfg["ip"], [554, 5000], [], cfg["usuario"], [(cfg["senha"], "digitada")],
@@ -276,6 +306,8 @@ def main():
         print("\nDesligando...")
     finally:
         servidor.server_close()
+        if Estado.gravador:
+            Estado.gravador.parar()
         if mediamtx and mediamtx.poll() is None:
             mediamtx.terminate()
             try:
