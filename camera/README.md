@@ -1,0 +1,78 @@
+# Câmera das cachorrinhas — teste inicial
+
+Câmera: Yoosee **KAP-S069** (motorizada, Wi-Fi).
+
+Antes de criar o app próprio (sem propaganda, gravando no Google Drive e seguindo
+as cachorrinhas), precisamos saber se a câmera libera duas coisas na rede de casa:
+
+| O quê | Para que serve | Como o script testa |
+|---|---|---|
+| **Vídeo (RTSP)** | ver ao vivo sem o app Yoosee e gravar no Google Drive | porta 554, caminhos `/onvif1` e `/onvif2` |
+| **Motor (ONVIF PTZ)** | girar a câmera pelo nosso app e seguir as cachorrinhas | porta 5000 e outras comuns |
+
+O script `teste_camera.py` procura a câmera sozinho, testa as duas coisas, tira uma
+foto de teste (se o ffmpeg estiver instalado) e pode girar a câmera um pouquinho para
+confirmar que o motor responde. Ele não envia nada para a internet e não grava a sua senha.
+
+## Antes de começar
+
+1. Tenha a **senha da câmera** em mãos. No app Yoosee: engrenagem da câmera →
+   **Configurações de segurança** → **Senha de administrador**. O usuário é sempre `admin`.
+   Se não lembrar, dá para definir uma nova ali mesmo.
+2. Se nas configurações da câmera no Yoosee existir uma opção **NVR** / **ONVIF**,
+   deixe **ativada**.
+3. O tablet precisa estar no **mesmo Wi-Fi** da câmera (rede de convidados não serve).
+
+## Rodando no tablet Android (Termux)
+
+1. Instale o **Termux** pela F-Droid (https://f-droid.org/packages/com.termux/).
+2. Abra o Termux e cole, um de cada vez:
+
+   ```sh
+   pkg update -y && pkg install -y python ffmpeg
+   termux-setup-storage
+   ```
+
+   O segundo comando pede permissão de acesso aos arquivos: toque em **Permitir**.
+   Assim a foto de teste vai para a pasta **Downloads** do tablet.
+   (O `ffmpeg` é opcional, só serve para a foto. Se demorar muito para instalar, pode pular.)
+
+3. Baixe e rode o teste:
+
+   ```sh
+   curl -LO https://raw.githubusercontent.com/wildermatins/Will/refs/heads/claude/camera-app-improvements-9t8nte/camera/teste_camera.py
+   python teste_camera.py
+   ```
+
+4. Se a câmera pedir senha, o script pergunta (a senha não aparece enquanto você digita,
+   é normal). Se ele perguntar se pode testar o motor, responda `s` e olhe a câmera.
+5. Copie todo o texto que apareceu e cole na conversa com o Claude.
+
+## Rodando num computador (Windows, Mac ou Linux)
+
+1. Instale o Python 3 (https://www.python.org/downloads/; no Windows marque
+   **"Add Python to PATH"**).
+2. Baixe o `teste_camera.py` (link acima) e, no terminal, na pasta onde ele está:
+
+   ```sh
+   python teste_camera.py
+   ```
+
+## Opções
+
+```
+python teste_camera.py --ajuda-senha        # onde achar a senha no app Yoosee
+python teste_camera.py --ip 192.168.0.50    # se você já sabe o IP da câmera
+python teste_camera.py --rede 192.168.1.0/24
+python teste_camera.py --sem-foto
+python teste_camera.py --testar-motor       # gira sem perguntar
+```
+
+## O que acontece depois
+
+- **Vídeo e motor funcionando:** o tablet vira a central. Ele grava os trechos com
+  movimento, manda para o Google Drive, avisa no celular e controla o motor.
+- **Só o vídeo funcionando:** app e gravação no Drive continuam possíveis, e procuramos
+  outro jeito de mexer o motor.
+- **Nada funcionando:** avaliamos trocar o firmware ou usar uma câmera que já venha
+  aberta (por exemplo a Tapo C200/C210).
