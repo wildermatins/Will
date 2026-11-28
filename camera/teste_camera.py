@@ -37,7 +37,7 @@ import urllib.request
 import uuid
 import xml.etree.ElementTree as ET
 
-VERSAO = "1.5"
+VERSAO = "1.6"
 
 USUARIO_PADRAO = "admin"
 # Senhas de fábrica comuns em câmeras Yoosee e similares ("" = senha vazia).
@@ -489,11 +489,11 @@ def tirar_foto(url, destino):
     if not ffmpeg:
         return None, "ffmpeg não instalado"
     erro = ""
-    for transporte in ("tcp", "udp"):
+    for transporte in ("tcp",):
         cmd = [ffmpeg, "-y", "-loglevel", "error", "-rtsp_transport", transporte,
                "-i", url, "-frames:v", "1", "-q:v", "2", destino]
         try:
-            r = subprocess.run(cmd, capture_output=True, text=True, timeout=40)
+            r = subprocess.run(cmd, capture_output=True, text=True, timeout=20)
         except subprocess.TimeoutExpired:
             erro = "a câmera demorou demais para mandar a imagem"
             continue
@@ -996,10 +996,10 @@ O que verificar:
         if rtsp["fluxos"] and not args.sem_foto:
             titulo(f"4. Foto de teste de {ip}")
             destino = os.path.join(pasta, f"foto_camera_{ip.replace('.', '_')}.jpg")
-            info("Aguardando a câmera e pedindo uma imagem (pode levar até 1 minuto)...")
             foto, erro = None, None
             for fluxo in reversed(rtsp["fluxos"]):  # o fluxo mais leve primeiro
-                time.sleep(3)
+                info(f"Pedindo uma imagem de {fluxo['caminho']} (até 20 segundos)...")
+                time.sleep(2)
                 url = montar_url_rtsp(ip, rtsp["porta"], fluxo["caminho"], args.usuario, rtsp["senha"])
                 foto, erro = tirar_foto(url, destino)
                 if foto:
