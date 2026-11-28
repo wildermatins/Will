@@ -37,7 +37,7 @@ import urllib.request
 import uuid
 import xml.etree.ElementTree as ET
 
-VERSAO = "1.1"
+VERSAO = "1.2"
 
 USUARIO_PADRAO = "admin"
 # Senhas de fábrica comuns em câmeras Yoosee e similares ("" = senha vazia).
@@ -404,6 +404,66 @@ def testar_rtsp(ip, portas_abertas, usuario, senhas_extras, pedir_senha):
         if resultado["fluxos"]:
             break
     return resultado
+
+
+def _resumo(dados, limite=400):
+    texto = dados.decode("utf-8", "replace") if isinstance(dados, bytes) else str(dados)
+    texto = texto.strip().replace("\r\n", "\n")
+    return (texto[:limite] + " [...]") if len(texto) > limite else (texto or "(resposta vazia)")
+
+
+def _conversa_crua(ip, porta, mensagem, timeout=8):
+    """Envia bytes crus e devolve (segundos, resposta ou erro). Para diagnóstico."""
+    inicio = time.time()
+    try:
+        with socket.create_connection((ip, porta), timeout=timeout) as s:
+            s.settimeout(timeout)
+            s.sendall(mensagem)
+            dados = b""
+            while len(dados) < 4096:
+                try:
+                    parte = s.recv(4096)
+                except socket.timeout:
+                    break
+                if not parte:
+                    break
+                dados += parte
+                if b"\r\n\r\n" in dados and len(dados) > 20:
+                    s.settimeout(1)
+            return time.time() - inicio, _resumo(dados)
+    except OSError as e:
+        return time.time() - inicio, f"ERRO: {type(e).__name__}: {e}"
+
+
+def diagnostico_rtsp(ip, porta):
+    titulo(f"Diagnóstico do vídeo (porta {porta}) - copie esta parte")
+    pedidos = [
+        ("OPTIONS", f"OPTIONS rtsp://{ip}:{porta}/onvif1 RTSP/1.0\r\nCSeq: 1\r\n\r\n"),
+        ("DESCRIBE /onvif1", f"DESCRIBE rtsp://{ip}:{porta}/onvif1 RTSP/1.0\r\nCSeq: 2\r\n"
+                             "Accept: application/sdp\r\n\r\n"),
+        ("DESCRIBE /", f"DESCRIBE rtsp://{ip}:{porta}/ RTSP/1.0\r\nCSeq: 3\r\n"
+                       "Accept: application/sdp\r\n\r\n"),
+    ]
+    for nome, texto in pedidos:
+        segundos, resposta = _conversa_crua(ip, porta, texto.encode())
+        print(f"  >> {nome} ({segundos:.1f}s):")
+        for linha in resposta.splitlines():
+            print(f"     {linha}")
+
+
+def diagnostico_onvif(ip, portas):
+    titulo("Diagnóstico do motor (ONVIF) - copie esta parte")
+    corpo = (f'<?xml version="1.0" encoding="UTF-8"?><s:Envelope {NAMESPACES_SOAP}><s:Body>'
+             "<tds:GetSystemDateAndTime/></s:Body></s:Envelope>").encode()
+    for porta in portas:
+        for caminho in ("/onvif/device_service", "/"):
+            pedido = (f"POST {caminho} HTTP/1.1\r\nHost: {ip}:{porta}\r\n"
+                      "Content-Type: application/soap+xml; charset=utf-8\r\n"
+                      f"Content-Length: {len(corpo)}\r\nConnection: close\r\n\r\n").encode() + corpo
+            segundos, resposta = _conversa_crua(ip, porta, pedido)
+            print(f"  >> POST {caminho} na porta {porta} ({segundos:.1f}s):")
+            for linha in resposta.splitlines()[:12]:
+                print(f"     {linha}")
 
 
 def montar_url_rtsp(ip, porta, caminho, usuario, senha, esconder=False):
@@ -838,6 +898,8 @@ O que verificar:
             falha("A câmera tem vídeo RTSP, mas a senha não foi aceita.")
         elif any(p in portas for p in PORTAS_RTSP):
             falha("A porta de vídeo está aberta, mas nenhum caminho conhecido respondeu.")
+            for p in [p for p in PORTAS_RTSP if p in portas]:
+                diagnostico_rtsp(ip, p)
         else:
             falha("A câmera não abriu a porta de vídeo RTSP (554/8554).")
 
@@ -877,6 +939,9 @@ O que verificar:
                 falha("A câmera não anunciou controle de motor (PTZ) pelo ONVIF.")
         else:
             falha("ONVIF não respondeu (sem controle do motor por esse caminho).")
+            portas_onvif = [p for p in PORTAS_ONVIF if p in portas]
+            if portas_onvif:
+                diagnostico_onvif(ip, portas_onvif)
 
         foto = None
         if rtsp["fluxos"] and not args.sem_foto:
