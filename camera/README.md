@@ -196,3 +196,20 @@ As opções ficam em `~/.camera-cachorrinhas/config.json`, numa seção `"gravac
 (ex.: `"dias_no_drive": 30`, `"fracao_minima": 0.005` para ficar mais sensível).
 A lista completa está no começo de `gravador.py`. Para rodar sem gravar:
 `python central.py --sem-gravacao`.
+
+## Ver de fora de casa (Tailscale)
+
+O Tailscale cria uma rede particular entre os seus aparelhos: o celular enxerga o S20 FE
+de qualquer lugar, sem abrir portas no roteador, e ninguém de fora consegue entrar.
+
+1. **No S20 FE:** instale o **Tailscale** pela Play Store, abra, entre com a sua conta
+   (ex.: Google) e permita a conexão VPN.
+   - Configurações → Conexões → Mais configurações de conexão → VPN → engrenagem do
+     Tailscale → ative **VPN sempre ativa**.
+   - Configurações → Aplicativos → Tailscale → Bateria → **Sem restrições**.
+2. **No seu celular:** instale o Tailscale e entre com a **mesma conta**.
+3. Reinicie a central. Ela mostra o endereço de fora de casa, algo como
+   `http://100.x.y.z:8080`. Salve esse endereço nos favoritos do celular.
+
+A central descobre o IP do Tailscale ao ligar. Se o Tailscale foi ligado depois da
+central, reinicie a central.

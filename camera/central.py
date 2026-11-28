@@ -16,6 +16,8 @@ http://IP-DO-S20FE:8080 em qualquer aparelho da casa.
 
 import argparse
 import getpass
+import ipaddress
+import socket
 import json
 import os
 import shutil
@@ -105,8 +107,27 @@ def url_camera(cfg, caminho):
     return f"rtsp://{usuario}:{senha}@{cfg['ip']}:{cfg['porta_rtsp']}{caminho}"
 
 
-def gerar_config_mediamtx(cfg, ip_central):
-    hosts = f'["{ip_central}"]' if ip_central else "[]"
+def descobrir_ip_tailscale():
+    """IP do S20 FE na rede Tailscale (100.64.0.0/10), ou None se o Tailscale estiver desligado.
+    Só pergunta ao sistema qual seria o caminho até o endereço interno do Tailscale;
+    nenhum pacote é enviado."""
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        s.connect(("100.100.100.100", 53))
+        ip = s.getsockname()[0]
+    except OSError:
+        return None
+    finally:
+        s.close()
+    try:
+        return ip if ipaddress.ip_address(ip) in ipaddress.ip_network("100.64.0.0/10") else None
+    except ValueError:
+        return None
+
+
+def gerar_config_mediamtx(cfg, ips_central):
+    """ips_central: endereços pelos quais os navegadores chegam ao S20 FE (Wi-Fi, Tailscale)."""
+    hosts = "[" + ", ".join(f'"{ip}"' for ip in ips_central if ip) + "]"
     return f"""# Gerado pela central.py. Não edite e não compartilhe: contém a senha da câmera.
 logLevel: warn
 api: no
@@ -129,12 +150,12 @@ paths:
 """
 
 
-def iniciar_mediamtx(cfg, ip_central):
+def iniciar_mediamtx(cfg, ips_central):
     programa = shutil.which("mediamtx")
     if not programa:
         print("\nO MediaMTX não está instalado. Rode:  pkg install -y mediamtx")
         return None
-    salvar_privado(ARQ_MEDIAMTX, gerar_config_mediamtx(cfg, ip_central))
+    salvar_privado(ARQ_MEDIAMTX, gerar_config_mediamtx(cfg, ips_central))
     proc = subprocess.Popen([programa, ARQ_MEDIAMTX], stdout=subprocess.PIPE,
                             stderr=subprocess.STDOUT, text=True, errors="replace")
 
@@ -159,6 +180,7 @@ class Estado:
     gravador = None
     trava_motor = threading.Lock()
     ip_central = None
+    ip_tailscale = None
     ip_camera = None
 
 
@@ -200,6 +222,7 @@ class Painel(BaseHTTPRequestHandler):
                 "motor": Estado.motor is not None,
                 "motor_ocupado": Estado.trava_motor.locked(),
                 "ip_central": Estado.ip_central,
+                "ip_tailscale": Estado.ip_tailscale,
                 "ip_camera": Estado.ip_camera,
                 "portas": {"webrtc": PORTA_WEBRTC, "hls": PORTA_HLS, "rtsp": PORTA_RTSP},
                 "gravacao": Estado.gravador.estado() if Estado.gravador else None,
@@ -258,12 +281,13 @@ def main():
     if not cfg:
         return 1
     Estado.ip_central = descobrir_ip_local()
+    Estado.ip_tailscale = descobrir_ip_tailscale()
     Estado.ip_camera = cfg["ip"]
 
     mediamtx = None
     if not args.sem_video:
         print("Ligando o vídeo...")
-        mediamtx = iniciar_mediamtx(cfg, Estado.ip_central)
+        mediamtx = iniciar_mediamtx(cfg, [Estado.ip_central, Estado.ip_tailscale])
         if mediamtx is None:
             return 2
 
@@ -298,6 +322,10 @@ def main():
     print(f"   neste celular:          http://localhost:{PORTA_PAINEL}")
     if Estado.ip_central:
         print(f"   outros aparelhos da casa: http://{Estado.ip_central}:{PORTA_PAINEL}")
+    if Estado.ip_tailscale:
+        print(f"   de fora de casa (Tailscale): http://{Estado.ip_tailscale}:{PORTA_PAINEL}")
+    else:
+        print("   (Tailscale desligado: sem acesso de fora de casa)")
     print(" Para desligar: Volume para baixo + C")
     print("================================================\n")
     try:
