@@ -861,7 +861,7 @@ O que verificar:
             if foto:
                 ok(f"Foto salva em {foto}")
                 if "storage" in foto:
-                    info("Ela está na pasta Downloads do tablet (abra pela Galeria ou Arquivos).")
+                    info("Ela está na pasta Downloads do celular (abra pela Galeria ou Arquivos).")
             else:
                 falha(f"Não consegui tirar a foto: {erro}")
                 if erro == "ffmpeg não instalado":

@@ -21,11 +21,14 @@ confirmar que o motor responde. Ele não envia nada para a internet e não grava
    Se não lembrar, dá para definir uma nova ali mesmo.
 2. Se nas configurações da câmera no Yoosee existir uma opção **NVR** / **ONVIF**,
    deixe **ativada**.
-3. O tablet precisa estar no **mesmo Wi-Fi** da câmera (rede de convidados não serve).
+3. O aparelho do teste precisa estar no **mesmo Wi-Fi** da câmera (rede de convidados não serve).
 
-## Rodando no tablet Android (Termux)
+> O tablet Lenovo Yoga Tablet 10 (B8000-F) tem Android 4.4, e o Termux só roda no
+> Android 7 ou mais novo. Por isso o teste é feito no **celular** ou num **computador**.
 
-1. Instale o **Termux** pela F-Droid (https://f-droid.org/packages/com.termux/).
+## Rodando no celular Android (Termux)
+
+1. Instale o **Termux** pela F-Droid (https://f-droid.org/packages/com.termux/). Precisa de Android 7 ou mais novo.
 2. Abra o Termux e cole, um de cada vez:
 
    ```sh
@@ -34,7 +37,7 @@ confirmar que o motor responde. Ele não envia nada para a internet e não grava
    ```
 
    O segundo comando pede permissão de acesso aos arquivos: toque em **Permitir**.
-   Assim a foto de teste vai para a pasta **Downloads** do tablet.
+   Assim a foto de teste vai para a pasta **Downloads** do celular.
    (O `ffmpeg` é opcional, só serve para a foto. Se demorar muito para instalar, pode pular.)
 
 3. Baixe e rode o teste:
@@ -70,7 +73,7 @@ python teste_camera.py --testar-motor       # gira sem perguntar
 
 ## O que acontece depois
 
-- **Vídeo e motor funcionando:** o tablet vira a central. Ele grava os trechos com
+- **Vídeo e motor funcionando:** um aparelho ligado em casa vira a central. Ele grava os trechos com
   movimento, manda para o Google Drive, avisa no celular e controla o motor.
 - **Só o vídeo funcionando:** app e gravação no Drive continuam possíveis, e procuramos
   outro jeito de mexer o motor.
