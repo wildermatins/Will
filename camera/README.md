@@ -104,3 +104,41 @@ python controle_motor.py --ip 192.168.0.116
 
 Comandos: `d`/`a`/`w`/`s` com segundos opcionais (ex.: `d 5`), `v 0.5` (velocidade),
 `salvar caminha`, `ir caminha`, `pontos`, `sair`.
+
+## Central no S20 FE (imagem ao vivo + motor)
+
+A central roda no S20 FE pelo Termux. Ela usa o **MediaMTX** (pacote do Termux) para
+mostrar a câmera no navegador por WebRTC, sem propaganda e com som, e tem setas para o motor.
+
+### Instalar (uma vez)
+
+```sh
+pkg install -y git mediamtx
+git clone -b claude/camera-app-improvements-9t8nte https://github.com/wildermatins/Will.git
+```
+
+### Ligar
+
+```sh
+cd ~/Will/camera
+python central.py
+```
+
+Na primeira vez ela pergunta o IP da câmera e a senha da Conexão NVR, confere a senha e
+salva tudo em `~/.camera-cachorrinhas/`. Essa pasta só pode ser lida pelo Termux, e
+a senha nunca vai para o GitHub. Para trocar: `python central.py --reconfigurar`.
+
+Abra no navegador:
+- no próprio S20 FE: `http://localhost:8080`
+- em outro aparelho da casa: `http://IP-DO-S20FE:8080` (a central mostra o endereço)
+
+### Atualizar quando houver novidades
+
+```sh
+cd ~/Will && git pull
+```
+
+### Para a central não ser fechada pelo Android
+
+Configurações → Aplicativos → Termux → Bateria → **Sem restrições**. A central também
+pede ao Android para não dormir (`termux-wake-lock`) enquanto estiver ligada.

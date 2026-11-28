@@ -47,14 +47,28 @@ class Motor:
     def _chamar(self, corpo):
         return self.cam.chamar(corpo, self.url)
 
+    def _comando(self, dx, dy, limite):
+        x, y = dx * self.velocidade, dy * self.velocidade
+        return (f"<tptz:ContinuousMove><tptz:ProfileToken>{self.perfil}</tptz:ProfileToken>"
+                f'<tptz:Velocity><tt:PanTilt x="{x:.2f}" y="{y:.2f}"/></tptz:Velocity>'
+                f"<tptz:Timeout>PT{limite}S</tptz:Timeout></tptz:ContinuousMove>")
+
+    def passos(self, dx, dy, quantidade, intervalo=0.5):
+        """Manda 'quantidade' comandos de movimento (esta câmera anda um passo por
+        comando) e depois para. Retorna quantos a câmera aceitou."""
+        comando = self._comando(dx, dy, limite=1)
+        aceitos = 0
+        for _ in range(quantidade):
+            if self._chamar(comando) is not None:
+                aceitos += 1
+            time.sleep(intervalo)
+        self.parar()
+        return aceitos
+
     def mover(self, dx, dy, segundos):
         """Repete o comando a cada meio segundo: funciona tanto em câmeras que giram
         enquanto o comando dura quanto nas que dão um 'passo' por comando."""
-        x, y = dx * self.velocidade, dy * self.velocidade
-        limite = max(1, math.ceil(segundos) + 1)
-        comando = (f"<tptz:ContinuousMove><tptz:ProfileToken>{self.perfil}</tptz:ProfileToken>"
-                   f'<tptz:Velocity><tt:PanTilt x="{x:.2f}" y="{y:.2f}"/></tptz:Velocity>'
-                   f"<tptz:Timeout>PT{limite}S</tptz:Timeout></tptz:ContinuousMove>")
+        comando = self._comando(dx, dy, limite=max(1, math.ceil(segundos) + 1))
         fim = time.time() + segundos
         aceitos = 0
         while True:

@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#14161a">
+<title>Cachorrinhas ao vivo</title>
+<style>
+  :root {
+    --fundo: #f4f1ec;
+    --cartao: #ffffff;
+    --texto: #1d1f23;
+    --suave: #6b6f76;
+    --borda: #e2ddd5;
+    --destaque: #c8622d;
+    --destaque-texto: #ffffff;
+    --botao: #efe9e1;
+    --botao-ativo: #e3d9cc;
+    --aviso: #9a3412;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --fundo: #14161a;
+      --cartao: #1d2026;
+      --texto: #eceae6;
+      --suave: #9a9ea6;
+      --borda: #2c3038;
+      --destaque: #e07a44;
+      --destaque-texto: #14161a;
+      --botao: #262a31;
+      --botao-ativo: #323741;
+      --aviso: #fdba74;
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--fundo); color: var(--texto); }
+  body {
+    font: 16px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    padding: max(12px, env(safe-area-inset-top)) 16px max(20px, env(safe-area-inset-bottom));
+    max-width: 760px; margin: 0 auto;
+  }
+  header { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin: 4px 0 12px; }
+  h1 { font-size: 1.25rem; margin: 0; letter-spacing: -0.01em; }
+  #status { font-size: .85rem; color: var(--suave); text-align: right; }
+  #status .ponto { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; background: var(--suave); vertical-align: middle; }
+  #status.ok .ponto { background: #22a35a; }
+  #status.erro .ponto { background: #d14b3a; }
+
+  .video {
+    position: relative; width: 100%; aspect-ratio: 16 / 9; background: #000;
+    border-radius: 14px; overflow: hidden; border: 1px solid var(--borda);
+  }
+  .video iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+
+  .linha { display: flex; gap: 8px; align-items: center; justify-content: space-between; flex-wrap: wrap; margin: 12px 0; }
+  .grupo { display: inline-flex; background: var(--botao); border-radius: 999px; padding: 3px; }
+  .grupo button {
+    border: 0; background: transparent; color: var(--texto); font: inherit; font-size: .9rem;
+    padding: 7px 14px; border-radius: 999px; cursor: pointer;
+  }
+  .grupo button[aria-pressed="true"] { background: var(--destaque); color: var(--destaque-texto); font-weight: 600; }
+  .rotulo { font-size: .85rem; color: var(--suave); margin-right: 6px; }
+
+  .cartao { background: var(--cartao); border: 1px solid var(--borda); border-radius: 14px; padding: 16px; }
+  .motor { display: grid; grid-template-columns: repeat(3, 72px); grid-template-rows: repeat(3, 72px); gap: 8px; justify-content: center; margin: 8px auto 4px; }
+  .motor button {
+    border: 1px solid var(--borda); background: var(--botao); color: var(--texto); border-radius: 16px;
+    font-size: 1.6rem; cursor: pointer; touch-action: manipulation; user-select: none; -webkit-user-select: none;
+  }
+  .motor button:active { background: var(--botao-ativo); transform: scale(.97); }
+  .motor button:disabled { opacity: .4; cursor: not-allowed; }
+  .motor .vazio { visibility: hidden; }
+  .motor .centro { font-size: .75rem; color: var(--suave); display: grid; place-items: center; text-align: center; border: 0; background: transparent; }
+  #msg-motor { text-align: center; min-height: 1.4em; font-size: .9rem; color: var(--suave); margin: 6px 0 0; }
+  #msg-motor.aviso { color: var(--aviso); }
+  .dica { font-size: .85rem; color: var(--suave); margin: 14px 2px 0; }
+  .dica a { color: var(--destaque); }
+  h2 { font-size: 1rem; margin: 0 0 4px; }
+</style>
+</head>
+<body>
+  <header>
+    <h1>Cachorrinhas ao vivo</h1>
+    <div id="status"><span class="ponto"></span><span id="status-texto">conectando…</span></div>
+  </header>
+
+  <div class="video"><iframe id="player" title="Imagem da câmera" allow="autoplay; fullscreen; picture-in-picture" allowfullscreen></iframe></div>
+
+  <div class="linha">
+    <div>
+      <span class="rotulo">Qualidade</span>
+      <div class="grupo" role="group" aria-label="Qualidade da imagem">
+        <button type="button" data-caminho="sala_leve" aria-pressed="true">Leve</button>
+        <button type="button" data-caminho="sala" aria-pressed="false">HD + som</button>
+      </div>
+    </div>
+    <div>
+      <span class="rotulo">Passos</span>
+      <div class="grupo" role="group" aria-label="Passos por toque">
+        <button type="button" data-passos="1" aria-pressed="true">1</button>
+        <button type="button" data-passos="3" aria-pressed="false">3</button>
+        <button type="button" data-passos="6" aria-pressed="false">6</button>
+      </div>
+    </div>
+  </div>
+
+  <section class="cartao" aria-labelledby="titulo-motor">
+    <h2 id="titulo-motor">Mover a câmera</h2>
+    <div class="motor">
+      <span class="vazio"></span>
+      <button type="button" data-dir="w" aria-label="Para cima">▲</button>
+      <span class="vazio"></span>
+      <button type="button" data-dir="a" aria-label="Para a esquerda">◀</button>
+      <span class="centro" id="contador">0 passos</span>
+      <button type="button" data-dir="d" aria-label="Para a direita">▶</button>
+      <span class="vazio"></span>
+      <button type="button" data-dir="s" aria-label="Para baixo">▼</button>
+      <span class="vazio"></span>
+    </div>
+    <p id="msg-motor" role="status"></p>
+  </section>
+
+  <p class="dica">
+    A imagem não apareceu? Toque no vídeo para dar play, ou abra o
+    <a id="link-alternativo" href="#" target="_blank" rel="noopener">modo alternativo</a> (sem som).
+  </p>
+
+<script>
+  const host = location.hostname;
+  let portas = { webrtc: 8889, hls: 8888 };
+  let caminho = "sala_leve";
+  let passos = 1;
+  let total = { x: 0, y: 0 };
+
+  const player = document.getElementById("player");
+  const statusEl = document.getElementById("status");
+  const statusTexto = document.getElementById("status-texto");
+  const msg = document.getElementById("msg-motor");
+  const contador = document.getElementById("contador");
+  const botoesMotor = document.querySelectorAll(".motor button[data-dir]");
+
+  function carregarVideo() {
+    player.src = `http://${host}:${portas.webrtc}/${caminho}?controls=true&muted=true&autoplay=true&playsinline=true`;
+    document.getElementById("link-alternativo").href = `http://${host}:${portas.hls}/${caminho}`;
+  }
+
+  function escolher(grupoSel, atributo, aoEscolher) {
+    document.querySelectorAll(grupoSel).forEach(b => b.addEventListener("click", () => {
+      document.querySelectorAll(grupoSel).forEach(o => o.setAttribute("aria-pressed", String(o === b)));
+      aoEscolher(b.getAttribute(atributo));
+    }));
+  }
+  escolher("[data-caminho]", "data-caminho", v => { caminho = v; carregarVideo(); });
+  escolher("[data-passos]", "data-passos", v => { passos = Number(v); });
+
+  function aviso(texto, ehAviso = false) {
+    msg.textContent = texto;
+    msg.classList.toggle("aviso", ehAviso);
+  }
+
+  async function mover(dir) {
+    try {
+      const r = await fetch("/api/mover", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ dir, passos })
+      });
+      const dados = await r.json().catch(() => ({}));
+      if (r.ok) {
+        const sinal = (dir === "d" || dir === "w") ? 1 : -1;
+        if (dir === "d" || dir === "a") total.x += sinal * passos; else total.y += sinal * passos;
+        contador.textContent = `${total.x >= 0 ? "→" : "←"} ${Math.abs(total.x)}\n${total.y >= 0 ? "↑" : "↓"} ${Math.abs(total.y)}`;
+        contador.style.whiteSpace = "pre";
+        aviso(`Movendo ${passos} passo${passos > 1 ? "s" : ""}…`);
+      } else {
+        aviso(dados.erro || "A câmera não aceitou o comando.", true);
+      }
+    } catch (e) {
+      aviso("Sem resposta da central. Ela ainda está ligada no Termux?", true);
+    }
+  }
+  botoesMotor.forEach(b => b.addEventListener("click", () => mover(b.dataset.dir)));
+  document.addEventListener("keydown", e => {
+    const mapa = { ArrowRight: "d", ArrowLeft: "a", ArrowUp: "w", ArrowDown: "s" };
+    if (mapa[e.key]) { e.preventDefault(); mover(mapa[e.key]); }
+  });
+
+  async function atualizarEstado() {
+    try {
+      const r = await fetch("/api/estado", { cache: "no-store" });
+      const e = await r.json();
+      if (e.portas) portas = e.portas;
+      statusEl.className = "ok";
+      statusTexto.textContent = `câmera ${e.ip_camera}`;
+      botoesMotor.forEach(b => b.disabled = !e.motor);
+      if (!e.motor) aviso("Motor não conectado: só a imagem está disponível.", true);
+      return true;
+    } catch (err) {
+      statusEl.className = "erro";
+      statusTexto.textContent = "central desligada";
+      return false;
+    }
+  }
+
+  atualizarEstado().then(carregarVideo);
+  setInterval(atualizarEstado, 15000);
+</script>
+</body>
+</html>

@@ -1,0 +1,291 @@
+#!/usr/bin/env python3
+"""
+Central da câmera das cachorrinhas (roda no S20 FE, pelo Termux).
+
+- Mostra a imagem ao vivo no navegador, sem propaganda (via MediaMTX + WebRTC).
+- Controla o motor da câmera com setas (ONVIF PTZ).
+
+Uso:
+    pkg install -y mediamtx
+    python central.py                  # na primeira vez pergunta o IP e a senha
+    python central.py --reconfigurar   # para trocar o IP ou a senha
+
+Depois abra no navegador: http://localhost:8080 (no próprio S20 FE) ou
+http://IP-DO-S20FE:8080 em qualquer aparelho da casa.
+"""
+
+import argparse
+import getpass
+import json
+import os
+import shutil
+import subprocess
+import sys
+import threading
+import time
+import urllib.parse
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+from controle_motor import Motor
+from teste_camera import descobrir_ip_local, rtsp_describe, testar_onvif
+
+AQUI = os.path.dirname(os.path.abspath(__file__))
+PASTA = os.path.expanduser("~/.camera-cachorrinhas")
+ARQ_CONFIG = os.path.join(PASTA, "config.json")
+ARQ_MEDIAMTX = os.path.join(PASTA, "mediamtx.yml")
+
+PORTA_PAINEL = 8080
+PORTA_WEBRTC = 8889
+PORTA_HLS = 8888
+PORTA_RTSP = 8554
+MAX_PASSOS = 10
+
+DIRECOES = {"d": (1, 0), "a": (-1, 0), "w": (0, 1), "s": (0, -1)}
+
+
+# ----------------------------------------------------------------------------
+# Configuração (fica só no celular, com permissão só para o Termux)
+# ----------------------------------------------------------------------------
+
+def salvar_privado(caminho, texto):
+    os.makedirs(PASTA, exist_ok=True)
+    os.chmod(PASTA, 0o700)
+    fd = os.open(caminho, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write(texto)
+
+
+def perguntar_config(ip_sugerido):
+    print("\nConfiguração da central (fica salva só neste celular).")
+    ip = input(f"IP da câmera [{ip_sugerido}]: ").strip() or ip_sugerido
+    while True:
+        senha = getpass.getpass("Senha da 'Conexão NVR' (não aparece enquanto você digita): ")
+        print("Conferindo a senha na câmera...")
+        try:
+            status, _ = rtsp_describe(ip, 554, "/onvif2", "admin", senha)
+        except (OSError, ValueError) as e:
+            print(f"Não consegui falar com a câmera em {ip}: {e}")
+            if input("Salvar mesmo assim? [s/N]: ").strip().lower() == "s":
+                break
+            return None
+        if status == 200:
+            print("Senha certa!")
+            break
+        if status == 401:
+            print("A câmera recusou essa senha. Tente de novo.")
+            continue
+        print(f"A câmera respondeu com o código {status}. Vou salvar mesmo assim.")
+        break
+    return {"ip": ip, "usuario": "admin", "senha": senha, "porta_rtsp": 554,
+            "caminho_hd": "/onvif1", "caminho_leve": "/onvif2"}
+
+
+def carregar_config(reconfigurar):
+    atual = None
+    if os.path.exists(ARQ_CONFIG):
+        with open(ARQ_CONFIG, encoding="utf-8") as f:
+            atual = json.load(f)
+    if atual and not reconfigurar:
+        return atual
+    cfg = perguntar_config((atual or {}).get("ip", "192.168.0.116"))
+    if cfg:
+        salvar_privado(ARQ_CONFIG, json.dumps(cfg, indent=2))
+    return cfg
+
+
+# ----------------------------------------------------------------------------
+# Vídeo (MediaMTX)
+# ----------------------------------------------------------------------------
+
+def url_camera(cfg, caminho):
+    usuario = urllib.parse.quote(cfg["usuario"], safe="")
+    senha = urllib.parse.quote(cfg["senha"], safe="")
+    return f"rtsp://{usuario}:{senha}@{cfg['ip']}:{cfg['porta_rtsp']}{caminho}"
+
+
+def gerar_config_mediamtx(cfg, ip_central):
+    hosts = f'["{ip_central}"]' if ip_central else "[]"
+    return f"""# Gerado pela central.py. Não edite e não compartilhe: contém a senha da câmera.
+logLevel: warn
+api: no
+rtsp: yes
+rtspAddress: :{PORTA_RTSP}
+rtmp: no
+hls: yes
+hlsAddress: :{PORTA_HLS}
+webrtc: yes
+webrtcAddress: :{PORTA_WEBRTC}
+webrtcAdditionalHosts: {hosts}
+srt: no
+paths:
+  sala:
+    source: "{url_camera(cfg, cfg['caminho_hd'])}"
+    sourceOnDemand: yes
+  sala_leve:
+    source: "{url_camera(cfg, cfg['caminho_leve'])}"
+    sourceOnDemand: yes
+"""
+
+
+def iniciar_mediamtx(cfg, ip_central):
+    programa = shutil.which("mediamtx")
+    if not programa:
+        print("\nO MediaMTX não está instalado. Rode:  pkg install -y mediamtx")
+        return None
+    salvar_privado(ARQ_MEDIAMTX, gerar_config_mediamtx(cfg, ip_central))
+    proc = subprocess.Popen([programa, ARQ_MEDIAMTX], stdout=subprocess.PIPE,
+                            stderr=subprocess.STDOUT, text=True, errors="replace")
+
+    def repassar_mensagens():
+        for linha in proc.stdout:
+            print(f"  [vídeo] {linha.rstrip()}")
+
+    threading.Thread(target=repassar_mensagens, daemon=True).start()
+    time.sleep(2)
+    if proc.poll() is not None:
+        print("\nO MediaMTX fechou logo ao abrir. Copie as mensagens [vídeo] acima e mande para o Claude.")
+        return None
+    return proc
+
+
+# ----------------------------------------------------------------------------
+# Painel web e motor
+# ----------------------------------------------------------------------------
+
+class Estado:
+    motor = None
+    trava_motor = threading.Lock()
+    ip_central = None
+    ip_camera = None
+
+
+def mover_em_segundo_plano(dx, dy, quantidade):
+    try:
+        Estado.motor.passos(dx, dy, quantidade)
+    finally:
+        Estado.trava_motor.release()
+
+
+class Painel(BaseHTTPRequestHandler):
+    server_version = "CentralCachorrinhas"
+
+    def log_message(self, *args):
+        pass
+
+    def _responder(self, codigo, corpo, tipo="application/json; charset=utf-8"):
+        dados = corpo.encode("utf-8") if isinstance(corpo, str) else corpo
+        self.send_response(codigo)
+        self.send_header("Content-Type", tipo)
+        self.send_header("Content-Length", str(len(dados)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(dados)
+
+    def _json(self, codigo, obj):
+        self._responder(codigo, json.dumps(obj, ensure_ascii=False))
+
+    def do_GET(self):
+        caminho = urllib.parse.urlsplit(self.path).path
+        if caminho in ("/", "/index.html"):
+            with open(os.path.join(AQUI, "painel.html"), "rb") as f:
+                self._responder(200, f.read(), "text/html; charset=utf-8")
+        elif caminho == "/api/estado":
+            self._json(200, {
+                "motor": Estado.motor is not None,
+                "motor_ocupado": Estado.trava_motor.locked(),
+                "ip_central": Estado.ip_central,
+                "ip_camera": Estado.ip_camera,
+                "portas": {"webrtc": PORTA_WEBRTC, "hls": PORTA_HLS, "rtsp": PORTA_RTSP},
+            })
+        else:
+            self._json(404, {"erro": "não encontrado"})
+
+    def do_POST(self):
+        caminho = urllib.parse.urlsplit(self.path).path
+        if caminho != "/api/mover":
+            return self._json(404, {"erro": "não encontrado"})
+        try:
+            tamanho = min(int(self.headers.get("Content-Length") or 0), 1024)
+            pedido = json.loads(self.rfile.read(tamanho) or b"{}")
+            dx, dy = DIRECOES[pedido.get("dir")]
+            quantidade = max(1, min(int(pedido.get("passos", 1)), MAX_PASSOS))
+        except (ValueError, KeyError, TypeError):
+            return self._json(400, {"erro": "pedido inválido"})
+        if Estado.motor is None:
+            return self._json(503, {"erro": "motor não conectado"})
+        if not Estado.trava_motor.acquire(blocking=False):
+            return self._json(409, {"erro": "a câmera ainda está se mexendo"})
+        threading.Thread(target=mover_em_segundo_plano, args=(dx, dy, quantidade), daemon=True).start()
+        self._json(200, {"ok": True, "passos": quantidade})
+
+
+# ----------------------------------------------------------------------------
+# Programa principal
+# ----------------------------------------------------------------------------
+
+def main():
+    for fluxo in (sys.stdout, sys.stderr):
+        try:
+            fluxo.reconfigure(errors="replace", line_buffering=True)
+        except (AttributeError, ValueError):
+            pass
+    parser = argparse.ArgumentParser(description="Central da câmera das cachorrinhas.")
+    parser.add_argument("--reconfigurar", action="store_true", help="pergunta o IP e a senha de novo")
+    parser.add_argument("--sem-video", action="store_true", help="não inicia o MediaMTX (só o motor)")
+    args = parser.parse_args()
+
+    print("Central da câmera das cachorrinhas")
+    cfg = carregar_config(args.reconfigurar)
+    if not cfg:
+        return 1
+    Estado.ip_central = descobrir_ip_local()
+    Estado.ip_camera = cfg["ip"]
+
+    mediamtx = None
+    if not args.sem_video:
+        print("Ligando o vídeo...")
+        mediamtx = iniciar_mediamtx(cfg, Estado.ip_central)
+        if mediamtx is None:
+            return 2
+
+    print("Conectando ao motor...")
+    onvif = testar_onvif(cfg["ip"], [554, 5000], [], cfg["usuario"], [(cfg["senha"], "digitada")],
+                         permitir_senha=True)
+    if onvif.get("_cam") is not None and onvif["ptz"]:
+        Estado.motor = Motor(onvif["_cam"], onvif["url_ptz"], onvif["perfil_ptz"])
+        print("Motor conectado.")
+    else:
+        print("Não consegui conectar ao motor; o painel vai mostrar só a imagem.")
+
+    travou_tela = False
+    if shutil.which("termux-wake-lock"):
+        subprocess.run(["termux-wake-lock"], check=False)
+        travou_tela = True
+
+    servidor = ThreadingHTTPServer(("0.0.0.0", PORTA_PAINEL), Painel)
+    print("\n================================================")
+    print(" Central ligada! Abra no navegador:")
+    print(f"   neste celular:          http://localhost:{PORTA_PAINEL}")
+    if Estado.ip_central:
+        print(f"   outros aparelhos da casa: http://{Estado.ip_central}:{PORTA_PAINEL}")
+    print(" Para desligar: Volume para baixo + C")
+    print("================================================\n")
+    try:
+        servidor.serve_forever()
+    except KeyboardInterrupt:
+        print("\nDesligando...")
+    finally:
+        servidor.server_close()
+        if mediamtx and mediamtx.poll() is None:
+            mediamtx.terminate()
+            try:
+                mediamtx.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                mediamtx.kill()
+        if travou_tela:
+            subprocess.run(["termux-wake-unlock"], check=False)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
