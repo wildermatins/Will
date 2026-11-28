@@ -37,7 +37,7 @@ import urllib.request
 import uuid
 import xml.etree.ElementTree as ET
 
-VERSAO = "1.0"
+VERSAO = "1.1"
 
 USUARIO_PADRAO = "admin"
 # Senhas de fábrica comuns em câmeras Yoosee e similares ("" = senha vazia).
@@ -126,12 +126,23 @@ def porta_aberta(ip, porta, timeout=TIMEOUT_PORTA):
         return False
 
 
-def varrer_rede(ips, portas):
+def fala_rtsp(ip, porta):
+    """True se o serviço nessa porta responde como servidor de vídeo RTSP."""
+    try:
+        with socket.create_connection((ip, porta), timeout=2) as s:
+            s.settimeout(2)
+            s.sendall(f"OPTIONS rtsp://{ip}:{porta}/ RTSP/1.0\r\nCSeq: 1\r\n\r\n".encode())
+            return s.recv(64).startswith(b"RTSP/")
+    except OSError:
+        return False
+
+
+def varrer_rede(ips, portas, timeout=TIMEOUT_PORTA):
     """Retorna {ip: [portas abertas]} para os IPs com alguma porta aberta."""
     abertas = {}
     tarefas = [(ip, p) for ip in ips for p in portas]
     with concurrent.futures.ThreadPoolExecutor(max_workers=200) as ex:
-        futuros = {ex.submit(porta_aberta, ip, p): (ip, p) for ip, p in tarefas}
+        futuros = {ex.submit(porta_aberta, ip, p, timeout): (ip, p) for ip, p in tarefas}
         for f in concurrent.futures.as_completed(futuros):
             ip, p = futuros[f]
             if f.result():
@@ -769,6 +780,22 @@ def main():
         key=lambda ip: tuple(int(x) for x in ip.split(".")))
     if args.ip and args.ip not in candidatas and args.ip in abertas:
         candidatas.append(args.ip)
+
+    if args.ip and not candidatas:
+        falha(f"{args.ip} não abriu as portas de vídeo/motor mais comuns.")
+        info("Procurando em TODAS as portas da câmera (pode levar até 3 minutos)...")
+        todas = varrer_rede([args.ip], range(1, 65536), timeout=0.4).get(args.ip, [])
+        if todas:
+            ok(f"Portas abertas na câmera: {todas}")
+            rtsp_extra = [p for p in todas if p not in PORTAS_RTSP and fala_rtsp(args.ip, p)]
+            for p in rtsp_extra:
+                ok(f"A porta {p} é de vídeo (RTSP)!")
+            PORTAS_RTSP.extend(rtsp_extra)
+            PORTAS_ONVIF.extend(p for p in todas if p not in PORTAS_ONVIF and p not in PORTAS_RTSP)
+            abertas[args.ip] = todas
+            candidatas = [args.ip]
+        else:
+            falha("A câmera não abriu nenhuma porta na rede local.")
 
     if not candidatas:
         falha("Nenhum aparelho com vídeo (RTSP) ou ONVIF foi encontrado.")
