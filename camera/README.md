@@ -213,3 +213,26 @@ de qualquer lugar, sem abrir portas no roteador, e ninguém de fora consegue ent
 
 A central descobre o IP do Tailscale ao ligar. Se o Tailscale foi ligado depois da
 central, reinicie a central.
+
+## Chave própria do Google Drive (substitui a chave compartilhada do rclone)
+
+A chave compartilhada do rclone vai deixar de funcionar durante 2026. A chave própria é
+gratuita. Para ela **não expirar a cada 7 dias**, o app precisa estar **publicado**, e o
+Google só deixa publicar com uma página inicial e uma política de privacidade. Essas duas
+páginas estão na pasta `docs/` deste repositório e são servidas pelo GitHub Pages.
+
+1. **GitHub Pages:** repositório → Settings → Pages → *Deploy from a branch* → branch
+   `claude/camera-app-improvements-9t8nte`, pasta `/docs` → Save. As páginas ficam em
+   `https://wildermatins.github.io/Will/` e `https://wildermatins.github.io/Will/privacidade.html`.
+2. **Google Cloud** (https://console.cloud.google.com/):
+   - criar um projeto (ex.: `camera-cachorrinhas`);
+   - *APIs e serviços → Biblioteca*: ativar a **Google Drive API**;
+   - *Google Auth Platform*: começar e escolher o público **Externo**;
+   - *Branding*: página inicial e política de privacidade (endereços acima) e o domínio
+     autorizado `wildermatins.github.io`;
+   - *Acesso a dados*: adicionar só o escopo `.../auth/drive.file`;
+   - *Público*: **Publicar app**;
+   - *Clientes*: criar um cliente do tipo **App para computador** e copiar o ID e a chave secreta.
+3. **rclone** no Termux: `rclone config` → `e` (editar) → `drive` → colar o `client_id` e o
+   `client_secret` → `scope` = `drive.file` → refazer a autorização no navegador. O Google
+   mostra o aviso "app não verificado": toque em *Avançado* e depois em *Acessar*.

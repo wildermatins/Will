@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Câmera das Cachorrinhas</title>
+<style>
+  :root { --fundo: #f4f1ec; --texto: #1d1f23; --suave: #5f636a; --destaque: #b4531f; --cartao: #fff; --borda: #e2ddd5; }
+  @media (prefers-color-scheme: dark) {
+    :root { --fundo: #14161a; --texto: #eceae6; --suave: #a3a7ae; --destaque: #e8894f; --cartao: #1d2026; --borda: #2c3038; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--fundo); color: var(--texto); font: 17px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 680px; margin: 0 auto; padding: 48px 16px 64px; }
+  h1 { font-size: 2rem; line-height: 1.2; margin: 0 0 8px; letter-spacing: -0.02em; }
+  .sub { color: var(--suave); margin: 0 0 32px; }
+  section { background: var(--cartao); border: 1px solid var(--borda); border-radius: 14px; padding: 20px 22px; margin-bottom: 16px; }
+  h2 { font-size: 1.1rem; margin: 0 0 8px; }
+  p, li { margin: 0 0 8px; }
+  ul { padding-left: 20px; margin: 0; }
+  a { color: var(--destaque); overflow-wrap: anywhere; }
+  footer { color: var(--suave); font-size: .9rem; margin-top: 32px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Câmera das Cachorrinhas</h1>
+  <p class="sub">Ferramenta pessoal, sem fins comerciais, para acompanhar os cachorros de casa por uma câmera Wi-Fi.</p>
+
+  <section>
+    <h2>O que faz</h2>
+    <ul>
+      <li>Mostra a imagem da câmera de casa no navegador, sem anúncios.</li>
+      <li>Controla o motor da câmera.</li>
+      <li>Grava trechos com movimento e os guarda no Google Drive do próprio dono.</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>Quem usa</h2>
+    <p>Apenas o dono da câmera, nos próprios aparelhos. Não há cadastro, venda ou uso por outras pessoas.</p>
+  </section>
+
+  <section>
+    <h2>Acesso ao Google Drive</h2>
+    <p>Usa somente a permissão <code>drive.file</code>, que dá acesso apenas aos arquivos criados pela própria ferramenta.
+      Nenhum outro arquivo do Drive é lido ou alterado. Detalhes na <a href="privacidade.html">política de privacidade</a>.</p>
+  </section>
+
+  <footer>Código-fonte aberto no GitHub, no repositório deste site.</footer>
+</main>
+</body>
+</html>

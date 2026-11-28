@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Privacidade — Câmera das Cachorrinhas</title>
+<style>
+  :root { --fundo: #f4f1ec; --texto: #1d1f23; --suave: #5f636a; --destaque: #b4531f; --cartao: #fff; --borda: #e2ddd5; }
+  @media (prefers-color-scheme: dark) {
+    :root { --fundo: #14161a; --texto: #eceae6; --suave: #a3a7ae; --destaque: #e8894f; --cartao: #1d2026; --borda: #2c3038; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--fundo); color: var(--texto); font: 17px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 680px; margin: 0 auto; padding: 48px 16px 64px; }
+  h1 { font-size: 1.8rem; line-height: 1.2; margin: 0 0 8px; letter-spacing: -0.02em; }
+  .sub { color: var(--suave); margin: 0 0 32px; }
+  h2 { font-size: 1.1rem; margin: 28px 0 8px; }
+  p, li { margin: 0 0 8px; }
+  ul { padding-left: 20px; }
+  a { color: var(--destaque); overflow-wrap: anywhere; }
+  code { font-size: .92em; overflow-wrap: anywhere; }
+</style>
+</head>
+<body>
+<main>
+  <p><a href="./">← Câmera das Cachorrinhas</a></p>
+  <h1>Política de privacidade</h1>
+  <p class="sub">Última atualização: 28 de novembro de 2026</p>
+
+  <p>A Câmera das Cachorrinhas é uma ferramenta pessoal e sem fins comerciais, usada somente pelo dono
+    da câmera para acompanhar os próprios cachorros. Esta página explica como ela trata dados.</p>
+
+  <h2>Dados tratados</h2>
+  <ul>
+    <li><strong>Vídeos da câmera de casa:</strong> trechos gravados quando há movimento.</li>
+    <li><strong>Credenciais:</strong> a senha da câmera e a autorização de acesso ao Google Drive ficam guardadas
+      somente no aparelho do dono que roda a ferramenta.</li>
+  </ul>
+  <p>A ferramenta não coleta dados pessoais de terceiros, não usa cookies, não exibe anúncios e não envia
+    estatísticas de uso a ninguém.</p>
+
+  <h2>Uso do Google Drive</h2>
+  <ul>
+    <li>A ferramenta pede apenas a permissão <code>https://www.googleapis.com/auth/drive.file</code>.</li>
+    <li>Ela usa essa permissão somente para <strong>enviar</strong> os vídeos para uma pasta no Google Drive do próprio
+      dono, <strong>listar</strong> esses vídeos para mostrar o espaço usado e <strong>apagar</strong> os vídeos mais antigos
+      que o prazo escolhido.</li>
+    <li>Ela não tem acesso a nenhum outro arquivo do Drive.</li>
+    <li>Os dados não são compartilhados, vendidos nem transferidos a terceiros, e não são usados para publicidade
+      nem para treinar modelos de inteligência artificial.</li>
+  </ul>
+  <p>O uso e a transferência de informações recebidas das APIs do Google seguem a
+    <a href="https://developers.google.com/terms/api-services-user-data-policy">Política de Dados do Usuário
+    dos Serviços de API do Google</a>, incluindo os requisitos de Uso Limitado.</p>
+
+  <h2>Guarda e exclusão</h2>
+  <p>Os vídeos ficam no Google Drive do dono e são apagados automaticamente depois do prazo configurado.
+    O acesso pode ser revogado a qualquer momento em
+    <a href="https://myaccount.google.com/permissions">myaccount.google.com/permissions</a>.</p>
+
+  <h2>Contato</h2>
+  <p>Dúvidas sobre esta política podem ser enviadas abrindo uma <em>issue</em> no repositório do GitHub que
+    publica este site.</p>
+</main>
+</body>
+</html>
