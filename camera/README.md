@@ -79,3 +79,15 @@ python teste_camera.py --testar-motor       # gira sem perguntar
   outro jeito de mexer o motor.
 - **Nada funcionando:** avaliamos trocar o firmware ou usar uma câmera que já venha
   aberta (por exemplo a Tapo C200/C210).
+
+## Resultado na câmera de casa (v1.6)
+
+| Item | Resultado |
+|---|---|
+| Firmware | 37.00.14 ("Technology IPC") |
+| Opção necessária no Yoosee | **Conexão NVR** ativada, com senha própria |
+| Vídeo principal | `rtsp://admin:SENHA@IP:554/onvif1`: H264, 2304x1296, com áudio PCMA |
+| Vídeo leve | `rtsp://admin:SENHA@IP:554/onvif2`: H264, 640x360 |
+| ONVIF | porta 5000, `/onvif/device_service`; exige senha até para pedir a hora |
+| Motor (PTZ) | aceita `ContinuousMove` e `Stop` |
+| Cuidados | a câmera trava com verificação de portas (use `--ip`); não responde à busca WS-Discovery; o ffmpeg ainda não conseguiu tirar foto, mas o VLC abre o vídeo |
