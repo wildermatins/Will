@@ -1,0 +1,4 @@
+__pycache__/
+*.pyc
+resultado_camera.json
+foto_camera_*.jpg
