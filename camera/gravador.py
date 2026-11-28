@@ -363,8 +363,15 @@ class Gravador:
                 if self.ultimo_video and self.ultimo_video["nome"] == os.path.basename(caminho):
                     self.ultimo_video["enviado"] = True
             else:
-                self.estado_drive = "erro ao enviar"
-                self.erros["drive"] = erro[0] if erro else "erro desconhecido"
+                texto = erro[0] if erro else "erro desconhecido"
+                if any(p in texto.lower() for p in ("invalid_client", "unauthorized_client",
+                                                    "invalid_grant", "deleted_client", "oauth2")):
+                    # A chave do rclone foi recusada pelo Google (ex.: chave compartilhada desativada
+                    # ou autorização expirada): precisa refazer o "rclone config".
+                    self.estado_drive = "Google recusou o acesso: refaça o rclone config"
+                else:
+                    self.estado_drive = "erro ao enviar"
+                self.erros["drive"] = texto
                 self.log(f"[drive] não consegui enviar {os.path.basename(caminho)}: {self.erros['drive']}")
                 self._proteger_espaco_local()
                 self.fila_envio.put(caminho)

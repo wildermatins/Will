@@ -176,12 +176,19 @@ Responda assim:
 | `scope>` | `drive.file` (o rclone só enxerga os arquivos que ele mesmo criar) |
 | `service_account_file>` | só Enter |
 | `Edit advanced config?` | `n` |
+| `Continue using the shared client_id anyway?` | `y` (veja a nota abaixo) |
 | `Use web browser to automatically authenticate?` | `y` |
 
 Aparece um link `http://127.0.0.1:53682/auth?...`. Segure o dedo sobre ele no Termux,
 copie, abra no Chrome do S20 FE, entre na sua conta Google e toque em **Permitir**.
 Volte ao Termux, responda `n` para *Shared Drive*, `y` para salvar e `q` para sair.
 Depois reinicie a central (Volume para baixo + C e `python central.py`).
+
+> **Nota sobre a chave compartilhada:** o rclone avisa que a chave compartilhada do Google
+> Drive (`client_id`) vai parar de funcionar durante 2026. Por enquanto usamos ela; quando
+> o Google recusar, o painel mostra "Google recusou o acesso" e os vídeos ficam guardados
+> no celular (até 2 GB) até criarmos uma chave própria
+> (https://rclone.org/drive/#making-your-own-client-id) e refazermos o `rclone config`.
 
 ### Ajustes
 
