@@ -37,7 +37,7 @@ import urllib.request
 import uuid
 import xml.etree.ElementTree as ET
 
-VERSAO = "1.2"
+VERSAO = "1.3"
 
 USUARIO_PADRAO = "admin"
 # Senhas de fábrica comuns em câmeras Yoosee e similares ("" = senha vazia).
@@ -359,6 +359,7 @@ def testar_rtsp(ip, portas_abertas, usuario, senhas_extras, pedir_senha):
         for caminho in CAMINHOS_RTSP:
             if desistiu or len(resultado["fluxos"]) >= 2:
                 break
+            time.sleep(0.3)  # vai com calma: câmeras baratas travam com muitas conexões seguidas
             try:
                 if credencial:
                     status, sdp = rtsp_describe(ip, porta, caminho, usuario, credencial[0])
@@ -781,6 +782,8 @@ def main():
     parser.add_argument("--senha", help="senha da câmera (prefira digitar quando o programa pedir)")
     parser.add_argument("--testar-motor", action="store_true", help="gira a câmera sem perguntar")
     parser.add_argument("--sem-foto", action="store_true", help="não tenta tirar a foto de teste")
+    parser.add_argument("--varrer-portas", action="store_true",
+                        help="com --ip: verifica as portas antes (algumas câmeras travam com isso)")
     parser.add_argument("--ajuda-senha", action="store_true", help="mostra onde achar a senha no app Yoosee")
     args = parser.parse_args()
 
@@ -832,7 +835,22 @@ def main():
         info(f"Varrendo {rede} (leva uns 15 segundos)...")
         descobertos = ws_discovery(ip_local)
         ips = [str(h) for h in rede.hosts()]
-    abertas = varrer_rede(ips, PORTAS_TODAS)
+    if args.ip and not args.varrer_portas:
+        # Vai direto ao vídeo, como o VLC: algumas câmeras Yoosee param de aceitar
+        # conexões depois de uma verificação de portas.
+        info(f"Testando direto em {args.ip} (sem verificar portas antes)")
+        abertas = {args.ip: [554, 5000]}
+        if args.senha is None and sys.stdin.isatty():
+            print("\n  Digite a senha da 'Conexão NVR' do app Yoosee.")
+            print("  (As letras não aparecem enquanto você digita. Só Enter = tentar senhas de fábrica.)")
+            try:
+                senha = getpass.getpass("  Senha: ")
+            except (EOFError, KeyboardInterrupt):
+                senha = ""
+            if senha:
+                senhas_digitadas.append(senha)
+    else:
+        abertas = varrer_rede(ips, PORTAS_TODAS)
 
     candidatas = sorted(
         {ip for ip, portas in abertas.items()
@@ -841,7 +859,7 @@ def main():
     if args.ip and args.ip not in candidatas and args.ip in abertas:
         candidatas.append(args.ip)
 
-    if args.ip and not candidatas:
+    if args.ip and not candidatas and args.varrer_portas:
         falha(f"{args.ip} não abriu as portas de vídeo/motor mais comuns.")
         info("Procurando em TODAS as portas da câmera (pode levar até 3 minutos)...")
         todas = varrer_rede([args.ip], range(1, 65536), timeout=0.4).get(args.ip, [])
