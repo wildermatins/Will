@@ -137,7 +137,7 @@
   <section class="cartao" aria-labelledby="titulo-grav" id="cartao-grav" hidden>
     <div class="cabeca">
       <h2 id="titulo-grav">Gravações</h2>
-      <button type="button" class="chave" id="grav-chave" aria-pressed="true">Gravando</button>
+      <button type="button" class="chave" id="grav-chave" aria-pressed="true">Gravação ligada</button>
     </div>
     <dl class="dados">
       <dt>Agora</dt><dd id="grav-agora">—</dd>
@@ -220,9 +220,12 @@
     if (!g) { cartao.hidden = true; return; }
     cartao.hidden = false;
     gChave.setAttribute("aria-pressed", String(g.ativo));
-    gChave.textContent = g.ativo ? "Gravando" : "Pausado";
+    gChave.textContent = g.ativo ? "Gravação ligada" : "Gravação pausada";
     const t = (id, v) => document.getElementById(id).textContent = v;
-    t("grav-agora", !g.ativo ? "gravação pausada" : g.gravando_agora ? "movimento! gravando…" : "tudo calmo");
+    const mudanca = `${String(g.movimento_agora).replace(".", ",")}% da imagem mudando`;
+    const detectorParado = g.erros && g.erros.detector;
+    t("grav-agora", !g.ativo ? "pausada" : detectorParado ? "detector com problema (veja abaixo)"
+      : g.gravando_agora ? `movimento! gravando… (${mudanca})` : `tudo calmo (${mudanca})`);
     t("grav-hoje", `${g.videos_hoje} vídeo${g.videos_hoje === 1 ? "" : "s"}`);
     t("grav-ultimo", g.ultimo_video ? `${g.ultimo_video.hora} · ${g.ultimo_video.mb} MB${g.ultimo_video.enviado ? " · no Drive ✓" : ""}` : "nenhum ainda");
     const fila = g.fila_envio ? ` (${g.fila_envio} na fila)` : "";
