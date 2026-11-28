@@ -91,3 +91,16 @@ python teste_camera.py --testar-motor       # gira sem perguntar
 | ONVIF | porta 5000, `/onvif/device_service`; exige senha até para pedir a hora |
 | Motor (PTZ) | aceita `ContinuousMove` e `Stop` |
 | Cuidados | a câmera trava com verificação de portas (use `--ip`); não responde à busca WS-Discovery; o ffmpeg ainda não conseguiu tirar foto, mas o VLC abre o vídeo |
+
+## Controle remoto do motor
+
+`controle_motor.py` gira a câmera pelo Termux e testa as posições salvas (presets),
+que vão ser usadas na ronda automática. Ele precisa do `teste_camera.py` na mesma pasta.
+
+```sh
+curl -LO https://raw.githubusercontent.com/wildermatins/Will/refs/heads/claude/camera-app-improvements-9t8nte/camera/controle_motor.py
+python controle_motor.py --ip 192.168.0.116
+```
+
+Comandos: `d`/`a`/`w`/`s` com segundos opcionais (ex.: `d 5`), `v 0.5` (velocidade),
+`salvar caminha`, `ir caminha`, `pontos`, `sair`.
