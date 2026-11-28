@@ -37,7 +37,7 @@ import urllib.request
 import uuid
 import xml.etree.ElementTree as ET
 
-VERSAO = "1.3"
+VERSAO = "1.4"
 
 USUARIO_PADRAO = "admin"
 # Senhas de fábrica comuns em câmeras Yoosee e similares ("" = senha vazia).
@@ -452,19 +452,29 @@ def diagnostico_rtsp(ip, porta):
             print(f"     {linha}")
 
 
-def diagnostico_onvif(ip, portas):
+def diagnostico_onvif(ip, portas, urls_descobertas=()):
     titulo("Diagnóstico do motor (ONVIF) - copie esta parte")
     corpo = (f'<?xml version="1.0" encoding="UTF-8"?><s:Envelope {NAMESPACES_SOAP}><s:Body>'
              "<tds:GetSystemDateAndTime/></s:Body></s:Envelope>").encode()
+    alvos = []
+    for url in urls_descobertas:
+        partes = urllib.parse.urlsplit(url)
+        alvos.append((partes.port or 80, partes.path or "/"))
     for porta in portas:
         for caminho in ("/onvif/device_service", "/"):
-            pedido = (f"POST {caminho} HTTP/1.1\r\nHost: {ip}:{porta}\r\n"
-                      "Content-Type: application/soap+xml; charset=utf-8\r\n"
-                      f"Content-Length: {len(corpo)}\r\nConnection: close\r\n\r\n").encode() + corpo
-            segundos, resposta = _conversa_crua(ip, porta, pedido)
-            print(f"  >> POST {caminho} na porta {porta} ({segundos:.1f}s):")
-            for linha in resposta.splitlines()[:12]:
-                print(f"     {linha}")
+            alvos.append((porta, caminho))
+    vistos = set()
+    for porta, caminho in alvos:
+        if (porta, caminho) in vistos:
+            continue
+        vistos.add((porta, caminho))
+        pedido = (f"POST {caminho} HTTP/1.1\r\nHost: {ip}:{porta}\r\n"
+                  "Content-Type: application/soap+xml; charset=utf-8\r\n"
+                  f"Content-Length: {len(corpo)}\r\nConnection: close\r\n\r\n").encode() + corpo
+        segundos, resposta = _conversa_crua(ip, porta, pedido)
+        print(f"  >> POST {caminho} na porta {porta} ({segundos:.1f}s):")
+        for linha in resposta.splitlines()[:12]:
+            print(f"     {linha}")
 
 
 def montar_url_rtsp(ip, porta, caminho, usuario, senha, esconder=False):
@@ -840,6 +850,20 @@ def main():
         # conexões depois de uma verificação de portas.
         info(f"Testando direto em {args.ip} (sem verificar portas antes)")
         abertas = {args.ip: [554, 5000]}
+        info("Perguntando na rede onde fica o controle ONVIF da câmera...")
+        achados = ws_discovery(ip_local, espera=4.0)
+        descobertos = {ip: urls for ip, urls in achados.items() if ip == args.ip}
+        if descobertos.get(args.ip):
+            ok("A câmera informou o endereço ONVIF: " + ", ".join(descobertos[args.ip]))
+            for url in descobertos[args.ip]:
+                porta = urllib.parse.urlsplit(url).port or 80
+                if porta not in abertas[args.ip]:
+                    abertas[args.ip].append(porta)
+        else:
+            falha("A câmera não respondeu à busca ONVIF.")
+            outros = [f"{ip} {urls}" for ip, urls in achados.items()]
+            if outros:
+                info("Outros aparelhos ONVIF na rede: " + "; ".join(outros))
         if args.senha is None and sys.stdin.isatty():
             print("\n  Digite a senha da 'Conexão NVR' do app Yoosee.")
             print("  (As letras não aparecem enquanto você digita. Só Enter = tentar senhas de fábrica.)")
@@ -958,8 +982,8 @@ O que verificar:
         else:
             falha("ONVIF não respondeu (sem controle do motor por esse caminho).")
             portas_onvif = [p for p in PORTAS_ONVIF if p in portas]
-            if portas_onvif:
-                diagnostico_onvif(ip, portas_onvif)
+            if portas_onvif or descobertos.get(ip):
+                diagnostico_onvif(ip, portas_onvif, descobertos.get(ip, []))
 
         foto = None
         if rtsp["fluxos"] and not args.sem_foto:
