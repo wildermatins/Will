@@ -87,8 +87,8 @@ class Avisos:
     def iniciar(self):
         threading.Thread(target=self._laco, daemon=True).start()
 
-    def movimento_detectado(self, quando):
-        """Chamado pelo gravador quando começa um movimento."""
+    def movimento_detectado(self, quando, cachorro=False):
+        """Chamado pelo gravador quando começa um movimento (com a IA: quando vê um cachorro)."""
         c = self.cfg
         if not (c["ativo"] and c["movimento"]):
             return
@@ -97,8 +97,12 @@ class Avisos:
                 return
             self.ultimo_aviso_movimento = time.time()
         hora = time.strftime("%H:%M", time.localtime(quando))
-        self._enviar("Movimento na sala", f"As cachorrinhas se mexeram às {hora}. Toque para ver ao vivo.",
-                     prioridade=3, tags=["dog"])
+        if cachorro:
+            self._enviar("Cachorrinha apareceu", f"Vista às {hora}. Toque para ver ao vivo.",
+                         prioridade=3, tags=["dog"])
+        else:
+            self._enviar("Movimento na sala", f"Algo se mexeu às {hora}. Toque para ver ao vivo.",
+                         prioridade=3, tags=["eyes"])
 
     def _laco(self):
         while True:

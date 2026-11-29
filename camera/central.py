@@ -30,7 +30,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from avisos import Avisos
 from controle_motor import Motor
+import ia
 from gravador import Gravador
+from ronda import Ronda
 from teste_camera import descobrir_ip_local, rtsp_describe, testar_onvif
 
 AQUI = os.path.dirname(os.path.abspath(__file__))
@@ -180,14 +182,26 @@ class Estado:
     motor = None
     gravador = None
     avisos = None
+    ronda = None
+    cfg = None
+    trava_config = threading.Lock()
     trava_motor = threading.Lock()
     ip_central = None
     ip_tailscale = None
     ip_camera = None
 
 
+def salvar_secao(nome, valor):
+    """Grava uma seção do config.json (avisos, ronda, gravacao...) sem perder o resto."""
+    with Estado.trava_config:
+        Estado.cfg[nome] = valor
+        salvar_privado(ARQ_CONFIG, json.dumps(Estado.cfg, indent=2))
+
+
 def mover_em_segundo_plano(dx, dy, quantidade):
     try:
+        if Estado.ronda and dx:
+            Estado.ronda.registrar_movimento(dx * quantidade)
         if Estado.gravador:
             # a imagem inteira muda quando a câmera gira: isso não é movimento das cachorrinhas
             Estado.gravador.ignorar_movimento(quantidade * SEGUNDOS_POR_PASSO + 4)
@@ -229,6 +243,7 @@ class Painel(BaseHTTPRequestHandler):
                 "portas": {"webrtc": PORTA_WEBRTC, "hls": PORTA_HLS, "rtsp": PORTA_RTSP},
                 "gravacao": Estado.gravador.estado() if Estado.gravador else None,
                 "avisos": Estado.avisos.estado() if Estado.avisos else None,
+                "ronda": Estado.ronda.estado() if Estado.ronda else None,
             })
         else:
             self._json(404, {"erro": "não encontrado"})
@@ -252,12 +267,31 @@ class Painel(BaseHTTPRequestHandler):
             except (ValueError, TypeError):
                 return self._json(400, {"erro": "pedido inválido"})
             return self._json(200, Estado.avisos.configurar(pedido))
+        if caminho == "/api/ronda":
+            if Estado.ronda is None:
+                return self._json(503, {"erro": "ronda indisponível (precisa do motor e da gravação)"})
+            try:
+                pedido = self._ler_json()
+                if not isinstance(pedido, dict):
+                    raise TypeError
+            except (ValueError, TypeError):
+                return self._json(400, {"erro": "pedido inválido"})
+            if "acao" in pedido:
+                ok, mensagem = Estado.ronda.pedir(str(pedido["acao"]))
+                return self._json(200 if ok else 409, dict(Estado.ronda.estado(), resposta=mensagem))
+            return self._json(200, Estado.ronda.configurar(pedido))
         if caminho == "/api/gravacao":
             if Estado.gravador is None:
                 return self._json(503, {"erro": "gravação desligada"})
             try:
-                Estado.gravador.definir_ativo(bool(self._ler_json()["ativo"]))
-            except (ValueError, KeyError, TypeError):
+                pedido = self._ler_json()
+                if "ativo" in pedido:
+                    Estado.gravador.definir_ativo(bool(pedido["ativo"]))
+                if "enviar_sem_cachorro" in pedido:
+                    valor = bool(pedido["enviar_sem_cachorro"])
+                    Estado.gravador.definir_opcao("enviar_sem_cachorro", valor)
+                    salvar_secao("gravacao", dict(Estado.cfg.get("gravacao") or {}, enviar_sem_cachorro=valor))
+            except (ValueError, KeyError, TypeError, AttributeError):
                 return self._json(400, {"erro": "pedido inválido"})
             return self._json(200, Estado.gravador.estado())
         if caminho != "/api/mover":
@@ -271,6 +305,8 @@ class Painel(BaseHTTPRequestHandler):
         if Estado.motor is None:
             return self._json(503, {"erro": "motor não conectado"})
         if not Estado.trava_motor.acquire(blocking=False):
+            if Estado.ronda and Estado.ronda.fazendo:
+                return self._json(409, {"erro": "a câmera está fazendo a ronda; espere terminar"})
             return self._json(409, {"erro": "a câmera ainda está se mexendo"})
         threading.Thread(target=mover_em_segundo_plano, args=(dx, dy, quantidade), daemon=True).start()
         self._json(200, {"ok": True, "passos": quantidade})
@@ -299,6 +335,7 @@ def main():
     Estado.ip_central = descobrir_ip_local()
     Estado.ip_tailscale = descobrir_ip_tailscale()
     Estado.ip_camera = cfg["ip"]
+    Estado.cfg = cfg
 
     mediamtx = None
     if not args.sem_video:
@@ -313,15 +350,27 @@ def main():
         def entrada(caminho):
             return ["-rtsp_transport", "tcp", "-i", f"rtsp://127.0.0.1:{PORTA_RTSP}/{caminho}"]
 
+        detector = None
+        cfg_ia = dict({"ativa": True, "limiar": 0.35}, **(cfg.get("ia") or {}))
+        if cfg_ia["ativa"]:
+            if ia.dependencias_ok():
+                modelo = ia.preparar_modelo(os.path.join(PASTA, "ia"), log=lambda t: print(f"  [IA] {t}"))
+                if modelo:
+                    try:
+                        detector = ia.DetectorIA(modelo, limiar=cfg_ia["limiar"])
+                        print("  [IA] reconhecimento de cachorros ligado.")
+                    except Exception as e:
+                        print(f"  [IA] não consegui carregar o modelo: {e}")
+            else:
+                print("  [IA] desligada: rode  pkg install -y python-numpy python-onnxruntime")
         Estado.gravador = Gravador(cfg.get("gravacao"), entrada("sala"), entrada("sala_leve"), PASTA,
-                                   log=lambda texto: print(f"  [gravação] {texto}"))
+                                   log=lambda texto: print(f"  [gravação] {texto}"), ia=detector)
         if not Estado.gravador.iniciar():
             Estado.gravador = None
 
     if Estado.gravador:
         def salvar_avisos(preferencias):
-            cfg["avisos"] = preferencias
-            salvar_privado(ARQ_CONFIG, json.dumps(cfg, indent=2))
+            salvar_secao("avisos", preferencias)
 
         ip_link = Estado.ip_tailscale or Estado.ip_central
         Estado.avisos = Avisos(cfg.get("avisos"), salvar_avisos,
@@ -337,6 +386,12 @@ def main():
     if onvif.get("_cam") is not None and onvif["ptz"]:
         Estado.motor = Motor(onvif["_cam"], onvif["url_ptz"], onvif["perfil_ptz"])
         print("Motor conectado.")
+        if Estado.gravador:
+            Estado.ronda = Ronda(cfg.get("ronda"), Estado.motor, Estado.gravador, Estado.trava_motor,
+                                 lambda c: salvar_secao("ronda", c), log=lambda t: print(f"  {t}"))
+            Estado.ronda.iniciar()
+            situacao = "calibrada" if Estado.ronda.calibrada() else "será calibrada na primeira vez"
+            print(f"Ronda ligada ({situacao}); a primeira em {Estado.ronda.cfg['minutos_ate_a_primeira']} min.")
     else:
         print("Não consegui conectar ao motor; o painel vai mostrar só a imagem.")
 

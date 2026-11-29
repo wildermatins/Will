@@ -43,7 +43,23 @@ PADRAO = {
     "pasta_drive": "Cachorrinhas",
     "dias_no_drive": 14,
     "limite_local_mb": 2000,        # se o Drive ficar fora do ar, não lotar o celular
+    "enviar_sem_cachorro": True,    # com a IA: False = só vai para o Drive vídeo com cachorro
+    "segundos_entre_ia": 1.0,       # com a IA: uma análise por segundo durante o movimento
 }
+
+LARGURA_IA, ALTURA_IA = 640, 360   # imagem do vídeo leve usada pela IA
+TAM_QUADRO_IA = LARGURA_IA * ALTURA_IA * 3
+
+
+def diferenca(quadro_a, quadro_b, limite=25):
+    """Fração (0 a 1) dos pontos que mudaram entre dois quadros pequenos em tons de cinza."""
+    mudou = sum(1 for a, b in zip(quadro_a, quadro_b) if a - b > limite or b - a > limite)
+    return mudou / max(1, min(len(quadro_a), len(quadro_b)))
+
+
+def _arquivos_para_enviar(pasta):
+    return sorted(a for a in glob.glob(os.path.join(pasta, "*"))
+                  if a.endswith((".mp4", ".jpg")) and ".parcial." not in a)
 
 
 def _hora_do_pedaco(caminho):
@@ -55,8 +71,9 @@ def _hora_do_pedaco(caminho):
 
 
 class Gravador:
-    def __init__(self, config, entrada_hd, entrada_leve, pasta, log=print):
-        """entrada_hd/entrada_leve: argumentos de entrada do ffmpeg (ex.: ["-i", "rtsp://..."])."""
+    def __init__(self, config, entrada_hd, entrada_leve, pasta, log=print, ia=None):
+        """entrada_hd/entrada_leve: argumentos de entrada do ffmpeg (ex.: ["-i", "rtsp://..."]).
+        ia: DetectorIA (opcional) para saber se o movimento é de cachorro."""
         self.cfg = dict(PADRAO, **(config or {}))
         self.entrada_hd = entrada_hd
         self.entrada_leve = entrada_leve
@@ -78,7 +95,18 @@ class Gravador:
         self.ignorar_ate = 0.0
         self.ultima_fracao = 0.0
         self.ultimo_movimento = None    # hora (time.time) do último quadro com movimento
-        self.ao_movimento = None        # função chamada quando começa um movimento (avisos)
+        self.ao_movimento = None        # função(inicio, cachorro) chamada no começo do movimento
+                                        # (com a IA: quando o cachorro é visto)
+        self.ia = ia
+        self.fila_ia = queue.Queue(maxsize=1)
+        self.ultima_ia = 0.0
+        self.ultimo_cachorro = None     # hora em que a IA viu cachorro pela última vez
+        self.ultima_deteccao = None
+        self.videos_cachorro_hoje = collections.Counter()
+        self.descartados_hoje = collections.Counter()
+        self.quadro_pequeno = None      # último quadro 160x90 cinza (bytes) e a hora dele
+        self.quadro_hora = 0.0
+        self.quadro_rgb = None          # último quadro colorido 640x360 (só com a IA)
         self.erros = {}                 # parte -> última mensagem de erro
         self.ultimo_video = None
         self.videos_hoje = collections.Counter()
@@ -96,11 +124,14 @@ class Gravador:
         os.makedirs(self.pasta_videos, exist_ok=True)
         for antigo in glob.glob(os.path.join(self.pasta_memoria, "*.mp4")):
             os.remove(antigo)  # pedaços de uma execução anterior já não servem
-        for sobra in sorted(glob.glob(os.path.join(self.pasta_videos, "*.mp4"))):
-            self.fila_envio.put(sobra)  # vídeos que não chegaram a ser enviados
+        for sobra in _arquivos_para_enviar(self.pasta_videos):
+            self.fila_envio.put(sobra)  # vídeos e fotos que não chegaram a ser enviados
         self.rodando = True
-        for alvo in (self._laco_memoria, self._laco_detector, self._laco_montagem,
-                     self._laco_envio, self._laco_manutencao_drive):
+        lacos = [self._laco_memoria, self._laco_detector, self._laco_montagem,
+                 self._laco_envio, self._laco_manutencao_drive]
+        if self.ia:
+            lacos.append(self._laco_ia)
+        for alvo in lacos:
             threading.Thread(target=alvo, daemon=True).start()
         return True
 
@@ -116,6 +147,10 @@ class Gravador:
             if not self.ativo and self.evento:
                 self._fechar_evento(time.time())
 
+    def definir_opcao(self, chave, valor):
+        with self.trava:
+            self.cfg[chave] = valor
+
     def ignorar_movimento(self, segundos):
         """Chamado quando o motor gira: a imagem inteira muda, mas não é movimento real."""
         with self.trava:
@@ -125,7 +160,16 @@ class Gravador:
 
     def estado(self):
         hoje = datetime.date.today().isoformat()
+        ia = None
+        if self.ia:
+            ia = {"ultimo_cachorro": (time.strftime("%H:%M", time.localtime(self.ultimo_cachorro))
+                                      if self.ultimo_cachorro else None),
+                  "cachorro_agora": bool(self.evento and self.evento.get("cachorro")),
+                  "videos_com_cachorro_hoje": self.videos_cachorro_hoje[hoje],
+                  "descartados_hoje": self.descartados_hoje[hoje],
+                  "enviar_sem_cachorro": bool(self.cfg["enviar_sem_cachorro"])}
         return {
+            "ia": ia,
             "ativo": self.ativo,
             "gravando_agora": self.evento is not None,
             "movimento_agora": round(self.ultima_fracao * 100, 2),
@@ -189,19 +233,103 @@ class Gravador:
 
     def _laco_detector(self):
         c = self.cfg
+        if self.ia:
+            # Com a IA o ffmpeg entrega a imagem colorida 640x360; o quadro pequeno em cinza
+            # para o detector de movimento é calculado aqui, com o numpy.
+            import numpy as np
+            filtro, tamanho = f"fps={c['quadros_por_segundo']},scale={LARGURA_IA}:{ALTURA_IA}", TAM_QUADRO_IA
+            formato = ["-pix_fmt", "rgb24"]
+        else:
+            filtro, tamanho = f"fps={c['quadros_por_segundo']},scale={LARGURA}:{ALTURA},format=gray", TAM_QUADRO
+            formato = []
         cmd = [self.ffmpeg, "-nostdin", "-hide_banner", "-loglevel", "error", *self.entrada_leve,
-               "-an", "-vf", f"fps={c['quadros_por_segundo']},scale={LARGURA}:{ALTURA},format=gray",
-               "-f", "rawvideo", "pipe:1"]
+               "-an", "-vf", filtro, "-f", "rawvideo", *formato, "pipe:1"]
 
         def ler(saida):
             while self.rodando:
-                quadro = saida.read(TAM_QUADRO)
-                if not quadro or len(quadro) < TAM_QUADRO:
+                dados = saida.read(tamanho)
+                if not dados or len(dados) < tamanho:
                     break
                 self.erros.pop("detector", None)
-                self._analisar(quadro, time.time())
+                agora = time.time()
+                if self.ia:
+                    rgb = np.frombuffer(dados, np.uint8).reshape(ALTURA_IA, LARGURA_IA, 3)
+                    fx, fy = LARGURA_IA // LARGURA, ALTURA_IA // ALTURA
+                    cinza = rgb.mean(axis=2).reshape(ALTURA, fy, LARGURA, fx).mean(axis=(1, 3))
+                    quadro = cinza.astype(np.uint8).tobytes()
+                    self.quadro_rgb = rgb
+                else:
+                    quadro = dados
+                self.quadro_pequeno, self.quadro_hora = quadro, agora
+                self._analisar(quadro, agora)
+                if self.ia:
+                    self._talvez_analisar_ia(agora)
 
         self._laco_com_reinicio("detector", cmd, ler)
+
+    # ------------------------------------------------------------------ IA
+
+    def _talvez_analisar_ia(self, agora):
+        ev = self.evento
+        if not ev or self.quadro_rgb is None:
+            return
+        intervalo = self.cfg["segundos_entre_ia"] * (5 if ev.get("cachorro") else 1)
+        if agora - self.ultima_ia < intervalo:
+            return
+        try:
+            self.fila_ia.put_nowait((self.quadro_rgb, ev["inicio"]))
+            self.ultima_ia = agora
+        except queue.Full:
+            pass  # a IA ainda está analisando o quadro anterior
+
+    def analisar_agora(self, rgb):
+        """Análise avulsa (usada pela ronda). Devolve a lista de achados da IA."""
+        achados = self.ia.detectar(rgb) if self.ia else []
+        if achados:
+            self.ultimo_cachorro = time.time()
+            self.ultima_deteccao = achados[0]
+        return achados
+
+    def _laco_ia(self):
+        while self.rodando:
+            try:
+                rgb, id_evento = self.fila_ia.get(timeout=2)
+            except queue.Empty:
+                continue
+            try:
+                achados = self.analisar_agora(rgb)
+            except Exception as e:  # a IA nunca pode derrubar a gravação
+                self.erros["ia"] = str(e)
+                continue
+            self.erros.pop("ia", None)
+            if not achados:
+                continue
+            primeira = False
+            with self.trava:
+                ev = self.evento
+                if ev and ev["inicio"] == id_evento:
+                    if not ev.get("cachorro"):
+                        ev["cachorro"] = True
+                        primeira = True
+                    ev["confianca"] = max(ev.get("confianca", 0), achados[0][1])
+            if primeira:
+                nome, conf, _ = achados[0]
+                self.log(f"A IA viu {nome} ({conf * 100:.0f}%)")
+                if self.ao_movimento:
+                    threading.Thread(target=self.ao_movimento, args=(id_evento, True), daemon=True).start()
+
+    def salvar_foto(self, rgb, nome):
+        """Guarda uma foto (ex.: cachorro achado na ronda) e coloca na fila do Drive."""
+        destino = os.path.join(self.pasta_videos, nome)
+        altura, largura = rgb.shape[:2]
+        r = subprocess.run([self.ffmpeg, "-nostdin", "-hide_banner", "-loglevel", "error", "-y",
+                            "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{largura}x{altura}", "-i", "-",
+                            "-frames:v", "1", "-q:v", "3", destino],
+                           input=rgb.tobytes(), capture_output=True, timeout=30)
+        if r.returncode == 0 and os.path.exists(destino):
+            self.fila_envio.put(destino)
+            return destino
+        return None
 
     # ------------------------------------------------------------------ detecção
 
@@ -212,9 +340,7 @@ class Gravador:
             anterior, self.anterior = self.anterior, quadro
             if anterior is None:
                 return
-            limite = c["diferenca_pixel"]
-            mudou = sum(1 for a, b in zip(quadro, anterior) if a - b > limite or b - a > limite)
-            fracao = mudou / TAM_QUADRO
+            fracao = diferenca(quadro, anterior, c["diferenca_pixel"])
             self.ultima_fracao = fracao
             movimento = (self.ativo and agora >= self.ignorar_ate
                          and c["fracao_minima"] <= fracao < c["fracao_luz"])
@@ -236,8 +362,8 @@ class Gravador:
                 longo = agora - self.evento["inicio"] >= c["duracao_maxima"]
                 if parado or longo:
                     self._fechar_evento(agora)
-        if novo_evento is not None and self.ao_movimento:
-            threading.Thread(target=self.ao_movimento, args=(novo_evento,), daemon=True).start()
+        if novo_evento is not None and self.ao_movimento and not self.ia:
+            threading.Thread(target=self.ao_movimento, args=(novo_evento, False), daemon=True).start()
 
     def _fechar_evento(self, agora):
         c = self.cfg
@@ -246,7 +372,8 @@ class Gravador:
             return
         inicio = ev["inicio"] - c["segundos_antes"]
         fim = min(ev["ultimo"] + c["segundos_depois"], ev["inicio"] + c["duracao_maxima"])
-        self.pendentes.append((inicio, max(fim, ev["inicio"] + 1), ev["inicio"]))
+        cachorro = bool(ev.get("cachorro")) if self.ia else None
+        self.pendentes.append((inicio, max(fim, ev["inicio"] + 1), ev["inicio"], cachorro))
 
     # ------------------------------------------------------------------ montagem
 
@@ -282,12 +409,18 @@ class Gravador:
                 ultima_limpeza = agora
                 self._limpar_memoria(agora)
 
-    def _montar(self, inicio, fim, inicio_movimento):
+    def _montar(self, inicio, fim, inicio_movimento, cachorro=None):
+        hoje = datetime.date.today().isoformat()
+        if cachorro is False and not self.cfg["enviar_sem_cachorro"]:
+            self.descartados_hoje[hoje] += 1
+            self.log("Movimento sem cachorro: vídeo descartado (opção 'só com cachorro')")
+            return
         escolhidos = [arq for arq, ini, f in self._pedacos_fechados() if ini < fim and f > inicio]
         if not escolhidos:
             self.log("[montagem] não havia vídeo gravado para esse movimento")
             return
-        nome = time.strftime("%Y-%m-%d_%Hh%Mm%Ss", time.localtime(inicio_movimento)) + ".mp4"
+        sufixo = {True: "_cachorro", False: "_movimento"}.get(cachorro, "")
+        nome = time.strftime("%Y-%m-%d_%Hh%Mm%Ss", time.localtime(inicio_movimento)) + sufixo + ".mp4"
         destino = os.path.join(self.pasta_videos, nome)
         lista = os.path.join(self.pasta_memoria, "lista.txt")
         with open(lista, "w", encoding="utf-8") as f:
@@ -303,8 +436,10 @@ class Gravador:
         os.replace(temporario, destino)
         tamanho = os.path.getsize(destino) / 1e6
         self.ultimo_video = {"nome": nome, "hora": time.strftime("%H:%M", time.localtime(inicio_movimento)),
-                             "mb": round(tamanho, 1), "enviado": False}
-        self.videos_hoje[datetime.date.today().isoformat()] += 1
+                             "mb": round(tamanho, 1), "enviado": False, "cachorro": cachorro}
+        self.videos_hoje[hoje] += 1
+        if cachorro:
+            self.videos_cachorro_hoje[hoje] += 1
         self.log(f"Vídeo pronto: {nome} ({tamanho:.1f} MB)")
         self.fila_envio.put(destino)
 
@@ -386,7 +521,7 @@ class Gravador:
                 time.sleep(60)
 
     def _proteger_espaco_local(self):
-        videos = sorted(glob.glob(os.path.join(self.pasta_videos, "*.mp4")))
+        videos = _arquivos_para_enviar(self.pasta_videos)
         total = sum(os.path.getsize(v) for v in videos)
         while videos and total > self.cfg["limite_local_mb"] * 1e6:
             antigo = videos.pop(0)

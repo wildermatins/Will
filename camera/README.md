@@ -266,3 +266,30 @@ Os avisos são só texto (nenhuma imagem sai de casa). Tocar num aviso abre o pa
 pelo Tailscale. Para receber: no app ntfy, toque em **+** e digite o tópico que aparece no
 painel em "Como receber no celular". O tópico funciona como uma senha: não compartilhe.
 Os tempos e horários ficam em `~/.camera-cachorrinhas/config.json`, seção `"avisos"`.
+
+## IA: reconhecer as cachorrinhas
+
+Com a IA ligada, cada movimento é analisado pelo **YOLOX-Nano** (licença Apache-2.0,
+3,6 MB, baixado na primeira vez e conferido pelo SHA-256). Ele roda no próprio S20 FE,
+uma imagem por segundo só enquanto há movimento.
+
+- Os vídeos ganham o final `_cachorro` ou `_movimento` no nome.
+- O painel mostra quando as cachorrinhas foram vistas e quantos vídeos tiveram cachorro.
+- Opção no painel: **enviar ao Drive só vídeos com cachorro** (os outros são descartados).
+- Os avisos de movimento (se ligados) viram "Cachorrinha apareceu".
+
+Instalar (uma vez): `pkg install -y python-numpy python-onnxruntime` e reiniciar a central.
+Ajustes em `config.json`, seção `"ia"`: `"ativa"` e `"limiar"` (0,35; menor = mais sensível).
+
+## Ronda horizontal
+
+A ronda vem ligada e é **bem espaçada**: a cada 3 horas, só das 8h às 21h, só com a
+gravação ligada e só se nada se mexeu nos últimos 15 minutos. Na primeira vez, ela se
+**calibra sozinha**: gira até as duas pontas para contar os passos e volta. Depois, cada
+ronda vai até a ponta esquerda, percorre tudo parando 6 s a cada 10 passos e volta ao
+**ponto padrão**. Se a IA vir as cachorrinhas, a melhor foto vai para o Drive (`..._ronda_cachorro.jpg`).
+
+No painel, o quadro **Ronda** liga e desliga, faz uma ronda na hora, calibra de novo ou
+usa a posição atual como ponto padrão. Ajustes em `config.json`, seção `"ronda"`:
+`"intervalo_horas"`, `"hora_inicio"`, `"hora_fim"`, `"minutos_sem_movimento"`,
+`"passos_por_parada"`, `"segundos_por_parada"`.

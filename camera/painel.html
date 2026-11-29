@@ -158,12 +158,37 @@
     <dl class="dados">
       <dt>Agora</dt><dd id="grav-agora">—</dd>
       <dt>Hoje</dt><dd id="grav-hoje">—</dd>
+      <dt id="grav-cachorro-rotulo" hidden>Cachorrinhas vistas</dt><dd id="grav-cachorro" hidden>—</dd>
       <dt>Último vídeo</dt><dd id="grav-ultimo">—</dd>
       <dt>Google Drive</dt><dd id="grav-drive">—</dd>
       <dt>No Drive</dt><dd id="grav-total">—</dd>
     </dl>
     <div class="medidor" aria-hidden="true"><span id="grav-medidor"></span></div>
+    <div class="opcoes" id="grav-ia-opcoes" hidden style="margin-top:12px">
+      <label><input type="checkbox" id="grav-so-cachorro">
+        <span>Enviar ao Drive só vídeos com cachorro<small>os outros movimentos (sombra, luz, cortina) são descartados</small></span></label>
+    </div>
+    <p id="grav-ia-desligada" class="dica" hidden style="margin:10px 0 0">IA desligada: no Termux rode
+      <code>pkg install -y python-numpy python-onnxruntime</code> e reinicie a central.</p>
     <p id="grav-aviso" role="status"></p>
+  </section>
+
+  <section class="cartao" aria-labelledby="titulo-ronda" id="cartao-ronda" hidden>
+    <div class="cabeca">
+      <h2 id="titulo-ronda">Ronda</h2>
+      <button type="button" class="chave" id="ronda-chave" aria-pressed="true">Ronda ligada</button>
+    </div>
+    <dl class="dados">
+      <dt>Agora</dt><dd id="ronda-agora">—</dd>
+      <dt>Próxima</dt><dd id="ronda-proxima">—</dd>
+      <dt>Calibração</dt><dd id="ronda-calib">—</dd>
+    </dl>
+    <div class="acoes" style="margin-top:12px">
+      <button type="button" class="botao-sec" data-ronda="agora">Fazer ronda agora</button>
+      <button type="button" class="botao-sec" data-ronda="ponto_padrao">Usar posição atual como ponto padrão</button>
+      <button type="button" class="botao-sec" data-ronda="calibrar">Calibrar de novo</button>
+    </div>
+    <p id="ronda-msg" class="dica" role="status" style="margin:10px 0 0"></p>
   </section>
 
   <section class="cartao" aria-labelledby="titulo-av" id="cartao-av" hidden>
@@ -272,17 +297,74 @@
     const t = (id, v) => document.getElementById(id).textContent = v;
     const mudanca = `${String(g.movimento_agora).replace(".", ",")}% da imagem mudando`;
     const detectorParado = g.erros && g.erros.detector;
+    const ia = g.ia;
+    const cachorroAgora = ia && ia.cachorro_agora ? " · 🐶 cachorro!" : "";
     t("grav-agora", !g.ativo ? "pausada" : detectorParado ? "detector com problema (veja abaixo)"
-      : g.gravando_agora ? `movimento! gravando… (${mudanca})` : `tudo calmo (${mudanca})`);
-    t("grav-hoje", `${g.videos_hoje} vídeo${g.videos_hoje === 1 ? "" : "s"}`);
-    t("grav-ultimo", g.ultimo_video ? `${g.ultimo_video.hora} · ${g.ultimo_video.mb} MB${g.ultimo_video.enviado ? " · no Drive ✓" : ""}` : "nenhum ainda");
+      : g.gravando_agora ? `movimento! gravando…${cachorroAgora} (${mudanca})` : `tudo calmo (${mudanca})`);
+    let hoje = `${g.videos_hoje} vídeo${g.videos_hoje === 1 ? "" : "s"}`;
+    if (ia) {
+      hoje += ` · ${ia.videos_com_cachorro_hoje} com cachorro`;
+      if (ia.descartados_hoje) hoje += ` · ${ia.descartados_hoje} descartados`;
+    }
+    t("grav-hoje", hoje);
+    ["grav-cachorro", "grav-cachorro-rotulo"].forEach(id => document.getElementById(id).hidden = !ia);
+    if (ia) t("grav-cachorro", ia.ultimo_cachorro ? `hoje às ${ia.ultimo_cachorro}` : "ainda não");
+    document.getElementById("grav-ia-opcoes").hidden = !ia;
+    document.getElementById("grav-ia-desligada").hidden = !!ia;
+    if (ia && !soCachorroEditando) document.getElementById("grav-so-cachorro").checked = !ia.enviar_sem_cachorro;
+    const uv = g.ultimo_video;
+    t("grav-ultimo", uv ? `${uv.cachorro ? "🐶 " : ""}${uv.hora} · ${uv.mb} MB${uv.enviado ? " · no Drive ✓" : ""}` : "nenhum ainda");
     const fila = g.fila_envio ? ` (${g.fila_envio} na fila)` : "";
     t("grav-drive", (g.drive === "ok" ? "conectado ✓" : g.drive) + fila);
-    t("grav-total", g.total_drive ? `${g.total_drive.videos} vídeos · ${g.total_drive.gb} GB` : "—");
+    t("grav-total", g.total_drive ? `${g.total_drive.videos} arquivo${g.total_drive.videos === 1 ? "" : "s"} · ${g.total_drive.gb} GB` : "—");
     document.getElementById("grav-medidor").style.width = Math.min(100, g.movimento_agora * 10) + "%";
     const erros = Object.entries(g.erros || {}).map(([k, v]) => `${k}: ${v}`);
     t("grav-aviso", erros.join(" · "));
   }
+  let soCachorroEditando = false;
+  document.getElementById("grav-so-cachorro").addEventListener("change", async (ev) => {
+    soCachorroEditando = true;
+    try {
+      const r = await fetch("/api/gravacao", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ enviar_sem_cachorro: !ev.target.checked }) });
+      if (r.ok) { soCachorroEditando = false; mostrarGravacao(await r.json()); }
+    } catch (e) { /* o próximo estado corrige a tela */ }
+    soCachorroEditando = false;
+  });
+
+  const rChave = document.getElementById("ronda-chave");
+  function mostrarRonda(r) {
+    const cartao = document.getElementById("cartao-ronda");
+    if (!r) { cartao.hidden = true; return; }
+    cartao.hidden = false;
+    rChave.setAttribute("aria-pressed", String(r.ativa));
+    rChave.textContent = r.ativa ? "Ronda ligada" : "Ronda desligada";
+    const t = (id, v) => document.getElementById(id).textContent = v;
+    t("ronda-agora", r.fazendo === "calibrando" ? "calibrando… (alguns minutos)" : r.fazendo === "ronda" ? "fazendo a ronda…" : "parada no ponto padrão");
+    t("ronda-proxima", r.ativa ? `${r.proxima} · a cada ${r.intervalo_horas} h, das ${r.horario[0]}h às ${r.horario[1]}h` : "desligada");
+    t("ronda-calib", r.calibrada ? `${r.total_passos} passos de ponta a ponta` : "ainda não (calibra sozinha na 1ª ronda)");
+    if (r.mensagem && !rondaMsgFixa) t("ronda-msg", r.mensagem);
+    document.querySelectorAll("[data-ronda]").forEach(b => b.disabled = !!r.fazendo);
+  }
+  let rondaMsgFixa = false;
+  async function enviarRonda(corpo) {
+    try {
+      const r = await fetch("/api/ronda", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(corpo) });
+      const d = await r.json();
+      if (d.resposta) {
+        rondaMsgFixa = true; document.getElementById("ronda-msg").textContent = d.resposta;
+        setTimeout(() => { rondaMsgFixa = false; }, 6000);
+      }
+      mostrarRonda(d.erro ? null : d);
+      if (d.erro) document.getElementById("ronda-msg").textContent = d.erro;
+    } catch (e) { document.getElementById("ronda-msg").textContent = "Sem resposta da central."; }
+  }
+  rChave.addEventListener("click", () => enviarRonda({ ativa: rChave.getAttribute("aria-pressed") !== "true" }));
+  document.querySelectorAll("[data-ronda]").forEach(b => b.addEventListener("click", () => {
+    if (b.dataset.ronda === "calibrar" && !confirm("A câmera vai girar de ponta a ponta para medir o giro (alguns minutos). Continuar?")) return;
+    enviarRonda({ acao: b.dataset.ronda });
+  }));
+
   gChave.addEventListener("click", async () => {
     const ativo = gChave.getAttribute("aria-pressed") !== "true";
     try {
@@ -348,6 +430,7 @@
       if (!e.motor) aviso("Motor não conectado: só a imagem está disponível.", true);
       mostrarGravacao(e.gravacao);
       mostrarAvisos(e.avisos);
+      mostrarRonda(e.ronda);
       return true;
     } catch (err) {
       statusEl.className = "erro";
