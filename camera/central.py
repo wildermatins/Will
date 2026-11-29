@@ -16,6 +16,7 @@ http://IP-DO-S20FE:8080 em qualquer aparelho da casa.
 
 import argparse
 import getpass
+import glob
 import ipaddress
 import socket
 import json
@@ -185,10 +186,22 @@ class Estado:
     ronda = None
     cfg = None
     trava_config = threading.Lock()
+    painel_html = b""
+    versao_arquivos = {}
     trava_motor = threading.Lock()
     ip_central = None
     ip_tailscale = None
     ip_camera = None
+
+
+def assinatura_dos_arquivos():
+    """Data de modificação dos arquivos da central, para saber se um 'git pull' trouxe novidade."""
+    arquivos = glob.glob(os.path.join(AQUI, "*.py")) + [os.path.join(AQUI, "painel.html")]
+    return {a: os.path.getmtime(a) for a in arquivos if os.path.exists(a)}
+
+
+def atualizacao_pendente():
+    return assinatura_dos_arquivos() != Estado.versao_arquivos
 
 
 def salvar_secao(nome, valor):
@@ -231,8 +244,8 @@ class Painel(BaseHTTPRequestHandler):
     def do_GET(self):
         caminho = urllib.parse.urlsplit(self.path).path
         if caminho in ("/", "/index.html"):
-            with open(os.path.join(AQUI, "painel.html"), "rb") as f:
-                self._responder(200, f.read(), "text/html; charset=utf-8")
+            # a página é a da versão que está rodando (lida ao ligar), para não misturar versões
+            self._responder(200, Estado.painel_html, "text/html; charset=utf-8")
         elif caminho == "/api/estado":
             self._json(200, {
                 "motor": Estado.motor is not None,
@@ -244,6 +257,7 @@ class Painel(BaseHTTPRequestHandler):
                 "gravacao": Estado.gravador.estado() if Estado.gravador else None,
                 "avisos": Estado.avisos.estado() if Estado.avisos else None,
                 "ronda": Estado.ronda.estado() if Estado.ronda else None,
+                "atualizacao_pendente": atualizacao_pendente(),
             })
         else:
             self._json(404, {"erro": "não encontrado"})
@@ -338,6 +352,9 @@ def main():
     Estado.ip_tailscale = descobrir_ip_tailscale()
     Estado.ip_camera = cfg["ip"]
     Estado.cfg = cfg
+    Estado.versao_arquivos = assinatura_dos_arquivos()
+    with open(os.path.join(AQUI, "painel.html"), "rb") as f:
+        Estado.painel_html = f.read()
 
     mediamtx = None
     if not args.sem_video:

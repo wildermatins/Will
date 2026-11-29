@@ -76,6 +76,11 @@
   .dica { font-size: .85rem; color: var(--suave); margin: 14px 2px 0; }
   .dica a { color: var(--destaque); }
   h2 { font-size: 1rem; margin: 0 0 4px; }
+  #aviso-atualizacao {
+    background: var(--destaque); color: var(--destaque-texto); border-radius: 12px;
+    padding: 10px 14px; margin: 0 0 12px; font-size: .92rem;
+  }
+  #aviso-atualizacao code { font-size: .9em; }
   .cartao + .cartao { margin-top: 12px; }
   .cabeca { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 8px; }
   .chave {
@@ -109,6 +114,10 @@
 </style>
 </head>
 <body>
+  <div id="aviso-atualizacao" role="alert" hidden>
+    <strong>Há uma versão nova baixada.</strong> Reinicie a central no Termux:
+    <strong>Volume para baixo + C</strong> e depois <code>python central.py</code>.
+  </div>
   <header>
     <h1>Cachorrinhas ao vivo</h1>
     <div id="status"><span class="ponto"></span><span id="status-texto">conectando…</span></div>
@@ -462,6 +471,7 @@
       mostrarGravacao(e.gravacao);
       mostrarAvisos(e.avisos);
       mostrarRonda(e.ronda);
+      document.getElementById("aviso-atualizacao").hidden = !e.atualizacao_pendente;
       return true;
     } catch (err) {
       statusEl.className = "erro";

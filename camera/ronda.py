@@ -111,11 +111,15 @@ class Ronda:
             chave, nome = marcas[acao]
             self.cfg[chave] = self.posicao
             self._salvar()
-            return True, f"{nome} marcado no passo {self.posicao}"
+            self.mensagem = f"{nome} marcado no passo {self.posicao}"
+            self.log(f"[ronda] {self.mensagem}")
+            return True, self.mensagem
         if acao == "limpar_trecho":
             self.cfg["trecho_inicio"] = self.cfg["trecho_fim"] = None
             self._salvar()
-            return True, "trecho apagado: a ronda volta a percorrer o giro inteiro"
+            self.mensagem = "trecho apagado: a ronda volta a percorrer o giro inteiro"
+            self.log(f"[ronda] {self.mensagem}")
+            return True, self.mensagem
         if acao == "ir_padrao":
             if not self.calibrada() or self.posicao is None:
                 return False, "faça a primeira ronda (calibração) antes"
