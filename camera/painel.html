@@ -81,8 +81,21 @@
     padding: 10px 14px; margin: 0 0 12px; font-size: .92rem;
   }
   #aviso-atualizacao code { font-size: .9em; }
+  .player { margin: 4px 0 12px; }
+  .player video, .player img { width: 100%; border-radius: 10px; background: #000; display: block; }
+  .player p { margin: 6px 2px 0; font-size: .85rem; color: var(--suave); }
+  .dia-titulo { font-size: .82rem; color: var(--suave); text-transform: uppercase; letter-spacing: .04em; margin: 14px 0 6px; }
+  .lista-videos { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+  .lista-videos button {
+    width: 100%; display: flex; justify-content: space-between; align-items: center; gap: 10px;
+    border: 1px solid var(--borda); background: var(--botao); color: var(--texto); font: inherit; font-size: .92rem;
+    padding: 9px 12px; border-radius: 10px; cursor: pointer; text-align: left;
+  }
+  .lista-videos button[aria-current="true"] { border-color: var(--destaque); box-shadow: inset 0 0 0 1px var(--destaque); }
+  .lista-videos .mb { color: var(--suave); font-size: .82rem; font-variant-numeric: tabular-nums; }
+  #videos-vazio { color: var(--suave); font-size: .9rem; margin: 8px 0 0; }
   .cartao + .cartao { margin-top: 12px; }
-  .cabeca { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 8px; }
+  .cabeca { display: flex; justify-content: space-between; align-items: center; gap: 8px 12px; margin-bottom: 8px; flex-wrap: wrap; }
   .chave {
     border: 1px solid var(--borda); background: var(--botao); color: var(--texto); font: inherit; font-size: .85rem;
     padding: 6px 12px; border-radius: 999px; cursor: pointer;
@@ -180,6 +193,19 @@
     <p id="grav-ia-desligada" class="dica" hidden style="margin:10px 0 0">IA desligada: no Termux rode
       <code>pkg install -y python-numpy python-onnxruntime</code> e reinicie a central.</p>
     <p id="grav-aviso" role="status"></p>
+  </section>
+
+  <section class="cartao" aria-labelledby="titulo-videos" id="cartao-videos" hidden>
+    <div class="cabeca">
+      <h2 id="titulo-videos">Vídeos gravados</h2>
+      <div class="grupo" role="group" aria-label="Filtro dos vídeos">
+        <button type="button" data-filtro="todos" aria-pressed="true">Todos</button>
+        <button type="button" data-filtro="cachorro" aria-pressed="false">🐶 Cachorro</button>
+      </div>
+    </div>
+    <div class="player" id="player-video" hidden></div>
+    <div id="lista-videos"></div>
+    <p id="videos-vazio" hidden></p>
   </section>
 
   <section class="cartao" aria-labelledby="titulo-ronda" id="cartao-ronda" hidden>
@@ -460,6 +486,67 @@
       r.selectNodeContents(document.getElementById("av-topico")); sel.removeAllRanges(); sel.addRange(r);
     }
   });
+
+  let filtroVideos = "todos", videoAtual = null, ultimaListaVideos = "";
+  function rotuloDia(dia) {
+    const d = new Date(dia + "T12:00:00"), hoje = new Date(), ontem = new Date(Date.now() - 864e5);
+    const mesmo = (a, b) => a.toDateString() === b.toDateString();
+    if (mesmo(d, hoje)) return "Hoje";
+    if (mesmo(d, ontem)) return "Ontem";
+    return d.toLocaleDateString("pt-BR", { weekday: "long", day: "numeric", month: "long" });
+  }
+  function icone(i) { return i.tipo === "foto" ? "📷" : i.cachorro ? "🐶" : "👀"; }
+  function abrirVideo(i) {
+    videoAtual = i.nome;
+    const area = document.getElementById("player-video");
+    area.hidden = false;
+    const url = "/videos/" + encodeURIComponent(i.nome);
+    area.innerHTML = i.tipo === "foto"
+      ? `<img src="${url}" alt="Foto da ronda às ${i.hora}">`
+      : `<video src="${url}" controls autoplay playsinline preload="metadata"></video>`;
+    const legenda = document.createElement("p");
+    legenda.textContent = `${rotuloDia(i.dia)} às ${i.hora} · ${i.tipo === "foto" ? "foto da ronda" : i.cachorro ? "com cachorro" : "movimento"}`;
+    area.appendChild(legenda);
+    document.querySelectorAll(".lista-videos button").forEach(b => b.setAttribute("aria-current", String(b.dataset.nome === videoAtual)));
+    area.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }
+  async function atualizarVideos() {
+    let dados;
+    try { dados = await (await fetch("/api/videos", { cache: "no-store" })).json(); } catch (e) { return; }
+    const cartao = document.getElementById("cartao-videos");
+    cartao.hidden = false;
+    const itens = dados.itens.filter(i => filtroVideos === "todos" || i.cachorro);
+    const chave = filtroVideos + JSON.stringify(itens.map(i => i.nome));
+    if (chave === ultimaListaVideos) return;   // nada mudou: não mexe na lista (nem no vídeo tocando)
+    ultimaListaVideos = chave;
+    const lista = document.getElementById("lista-videos");
+    lista.innerHTML = "";
+    const vazio = document.getElementById("videos-vazio");
+    vazio.hidden = itens.length > 0;
+    vazio.textContent = filtroVideos === "cachorro" ? "Nenhum vídeo com cachorro guardado no celular."
+      : `Nenhum vídeo ainda. Os vídeos dos últimos ${dados.dias} dias ficam aqui; os mais antigos, no Google Drive.`;
+    let diaAtual = null, ul = null;
+    for (const i of itens) {
+      if (i.dia !== diaAtual) {
+        diaAtual = i.dia;
+        const h = document.createElement("div"); h.className = "dia-titulo"; h.textContent = rotuloDia(i.dia);
+        ul = document.createElement("ul"); ul.className = "lista-videos";
+        lista.append(h, ul);
+      }
+      const li = document.createElement("li"), b = document.createElement("button");
+      b.type = "button"; b.dataset.nome = i.nome; b.setAttribute("aria-current", String(i.nome === videoAtual));
+      const desc = i.tipo === "foto" ? "foto da ronda" : i.cachorro ? "cachorro" : "movimento";
+      b.innerHTML = `<span>${icone(i)} ${i.hora} · ${desc}</span><span class="mb">${i.mb} MB</span>`;
+      b.addEventListener("click", () => abrirVideo(i));
+      li.appendChild(b); ul.appendChild(li);
+    }
+  }
+  document.querySelectorAll("[data-filtro]").forEach(b => b.addEventListener("click", () => {
+    document.querySelectorAll("[data-filtro]").forEach(o => o.setAttribute("aria-pressed", String(o === b)));
+    filtroVideos = b.dataset.filtro; atualizarVideos();
+  }));
+  atualizarVideos();
+  setInterval(atualizarVideos, 30000);
 
   async function atualizarEstado() {
     try {

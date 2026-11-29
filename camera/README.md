@@ -297,3 +297,19 @@ Uma vez por dia, às 4h, a câmera encosta na ponta mais próxima e volta ao pon
 para a contagem de passos não acumular erro (também há o botão "Acertar contagem agora"). Ajustes em `config.json`, seção `"ronda"`:
 `"intervalo_horas"`, `"hora_inicio"`, `"hora_fim"`, `"minutos_sem_movimento"`,
 `"passos_por_parada"`, `"segundos_por_parada"`.
+
+## Vídeos no painel
+
+O S20 FE guarda uma cópia dos vídeos e fotos dos **últimos 3 dias** (até 5 GB) em
+`~/.camera-cachorrinhas/arquivo/`, usando link físico, sem ocupar o espaço em dobro.
+O quadro **Vídeos gravados** do painel lista tudo por dia, com filtro "🐶 Cachorro",
+e toca o vídeo ali mesmo. Os mais antigos ficam só no Google Drive.
+Ajustes em `config.json`, seção `"gravacao"`: `"dias_no_celular"` e `"limite_celular_mb"`.
+
+## Dar acesso a outra pessoa
+
+Pelo Tailscale, compartilhe **só o S20 FE**: em https://login.tailscale.com/admin/machines,
+nos **⋯** do S20 FE escolha **Share…** e mande o convite. A pessoa instala o Tailscale com a
+conta dela, aceita e abre `http://IP-TAILSCALE-DO-S20FE:8080`. Ela vê o painel inteiro
+(imagem, motor, vídeos e ajustes), mas não vê os outros aparelhos da sua rede. Em casa, no
+mesmo Wi-Fi, também funciona pelo IP local do S20 FE.

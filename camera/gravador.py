@@ -43,6 +43,8 @@ PADRAO = {
     "pasta_drive": "Cachorrinhas",
     "dias_no_drive": 14,
     "limite_local_mb": 2000,        # se o Drive ficar fora do ar, não lotar o celular
+    "dias_no_celular": 3,           # cópia dos vídeos no S20 FE, para assistir pelo painel
+    "limite_celular_mb": 5000,
     "enviar_sem_cachorro": True,    # com a IA: False = só vai para o Drive vídeo com cachorro
     "segundos_entre_ia": 1.0,       # com a IA: uma análise por segundo durante o movimento
 }
@@ -78,7 +80,8 @@ class Gravador:
         self.entrada_hd = entrada_hd
         self.entrada_leve = entrada_leve
         self.pasta_memoria = os.path.join(pasta, "memoria")
-        self.pasta_videos = os.path.join(pasta, "gravacoes")
+        self.pasta_videos = os.path.join(pasta, "gravacoes")     # fila para o Drive
+        self.pasta_arquivo = os.path.join(pasta, "arquivo")      # cópia para assistir no painel
         self.log = log
         self.ffmpeg = shutil.which("ffmpeg")
         self.rclone = shutil.which("rclone")
@@ -122,6 +125,7 @@ class Gravador:
             return False
         os.makedirs(self.pasta_memoria, exist_ok=True)
         os.makedirs(self.pasta_videos, exist_ok=True)
+        os.makedirs(self.pasta_arquivo, exist_ok=True)
         for antigo in glob.glob(os.path.join(self.pasta_memoria, "*.mp4")):
             os.remove(antigo)  # pedaços de uma execução anterior já não servem
         for sobra in _arquivos_para_enviar(self.pasta_videos):
@@ -327,6 +331,7 @@ class Gravador:
                             "-frames:v", "1", "-q:v", "3", destino],
                            input=rgb.tobytes(), capture_output=True, timeout=30)
         if r.returncode == 0 and os.path.exists(destino):
+            self._arquivar(destino)
             self.fila_envio.put(destino)
             return destino
         return None
@@ -408,6 +413,7 @@ class Gravador:
             if agora - ultima_limpeza > 30:
                 ultima_limpeza = agora
                 self._limpar_memoria(agora)
+                self._limpar_arquivo(agora)
 
     def _montar(self, inicio, fim, inicio_movimento, cachorro=None):
         hoje = datetime.date.today().isoformat()
@@ -434,6 +440,7 @@ class Gravador:
         if r.returncode != 0 or not os.path.exists(temporario):
             raise RuntimeError((r.stderr or "falha ao juntar os pedaços").strip().splitlines()[-1])
         os.replace(temporario, destino)
+        self._arquivar(destino)
         tamanho = os.path.getsize(destino) / 1e6
         self.ultimo_video = {"nome": nome, "hora": time.strftime("%H:%M", time.localtime(inicio_movimento)),
                              "mb": round(tamanho, 1), "enviado": False, "cachorro": cachorro}
@@ -442,6 +449,58 @@ class Gravador:
             self.videos_cachorro_hoje[hoje] += 1
         self.log(f"Vídeo pronto: {nome} ({tamanho:.1f} MB)")
         self.fila_envio.put(destino)
+
+    # ------------------------------------------------------------------ cópia no celular
+
+    def _arquivar(self, caminho):
+        """Guarda uma cópia para o painel (link físico: não ocupa espaço dobrado)."""
+        destino = os.path.join(self.pasta_arquivo, os.path.basename(caminho))
+        try:
+            os.link(caminho, destino)
+        except OSError:
+            try:
+                shutil.copy2(caminho, destino)
+            except OSError as e:
+                self.log(f"[arquivo] não consegui guardar a cópia: {e}")
+
+    def _limpar_arquivo(self, agora):
+        arquivos = sorted(_arquivos_para_enviar(self.pasta_arquivo), key=os.path.getmtime)
+        limite = agora - self.cfg["dias_no_celular"] * 86400
+        total = sum(os.path.getsize(a) for a in arquivos)
+        for arq in arquivos:
+            if os.path.getmtime(arq) < limite or total > self.cfg["limite_celular_mb"] * 1e6:
+                total -= os.path.getsize(arq)
+                try:
+                    os.remove(arq)
+                except OSError:
+                    pass
+
+    def listar_arquivo(self):
+        """Vídeos e fotos guardados no celular, do mais novo para o mais antigo."""
+        itens = []
+        for arq in _arquivos_para_enviar(self.pasta_arquivo):
+            nome = os.path.basename(arq)
+            try:
+                quando = time.strptime(nome[:19], "%Y-%m-%d_%Hh%Mm%S")
+            except ValueError:
+                continue
+            itens.append({
+                "nome": nome,
+                "dia": time.strftime("%Y-%m-%d", quando),
+                "hora": time.strftime("%H:%M", quando),
+                "tipo": "foto" if nome.endswith(".jpg") else "video",
+                "cachorro": True if "cachorro" in nome else (False if "_movimento" in nome else None),
+                "ronda": "_ronda" in nome,
+                "mb": round(os.path.getsize(arq) / 1e6, 1),
+            })
+        return sorted(itens, key=lambda i: i["nome"], reverse=True)
+
+    def caminho_no_arquivo(self, nome):
+        """Caminho seguro de um arquivo do arquivo (ou None)."""
+        if nome != os.path.basename(nome) or not nome.endswith((".mp4", ".jpg")) or ".parcial." in nome:
+            return None
+        caminho = os.path.join(self.pasta_arquivo, nome)
+        return caminho if os.path.isfile(caminho) else None
 
     def _limpar_memoria(self, agora):
         limite = agora - self.cfg["minutos_de_memoria"] * 60

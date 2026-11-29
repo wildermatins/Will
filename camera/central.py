@@ -240,6 +240,47 @@ class Painel(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(dados)
 
+    def _servir_arquivo(self, caminho, tipo):
+        """Entrega um arquivo aceitando pedidos de pedaço (Range), que os players de vídeo usam."""
+        tamanho = os.path.getsize(caminho)
+        inicio, fim, codigo = 0, tamanho - 1, 200
+        pedido = self.headers.get("Range", "")
+        if pedido.startswith("bytes="):
+            a, _, b = pedido[6:].split(",")[0].strip().partition("-")
+            try:
+                if a:
+                    inicio, fim = int(a), (int(b) if b else tamanho - 1)
+                else:
+                    inicio = max(0, tamanho - int(b))
+            except ValueError:
+                inicio, fim = 0, tamanho - 1
+            fim = min(fim, tamanho - 1)
+            if inicio > fim:
+                self.send_response(416)
+                self.send_header("Content-Range", f"bytes */{tamanho}")
+                self.end_headers()
+                return
+            codigo = 206
+        self.send_response(codigo)
+        self.send_header("Content-Type", tipo)
+        self.send_header("Accept-Ranges", "bytes")
+        self.send_header("Content-Length", str(fim - inicio + 1))
+        if codigo == 206:
+            self.send_header("Content-Range", f"bytes {inicio}-{fim}/{tamanho}")
+        self.end_headers()
+        try:
+            with open(caminho, "rb") as f:
+                f.seek(inicio)
+                falta = fim - inicio + 1
+                while falta > 0:
+                    bloco = f.read(min(256 * 1024, falta))
+                    if not bloco:
+                        break
+                    self.wfile.write(bloco)
+                    falta -= len(bloco)
+        except (BrokenPipeError, ConnectionResetError):
+            pass  # o player fechou a conexão (normal ao pular para outro ponto do vídeo)
+
     def _json(self, codigo, obj):
         self._responder(codigo, json.dumps(obj, ensure_ascii=False))
 
@@ -248,6 +289,15 @@ class Painel(BaseHTTPRequestHandler):
         if caminho in ("/", "/index.html"):
             # a página é a da versão que está rodando (lida ao ligar), para não misturar versões
             self._responder(200, Estado.painel_html, "text/html; charset=utf-8")
+        elif caminho == "/api/videos":
+            self._json(200, {"itens": Estado.gravador.listar_arquivo() if Estado.gravador else [],
+                             "dias": Estado.gravador.cfg["dias_no_celular"] if Estado.gravador else 0})
+        elif caminho.startswith("/videos/"):
+            nome = urllib.parse.unquote(caminho[len("/videos/"):])
+            arquivo = Estado.gravador.caminho_no_arquivo(nome) if Estado.gravador else None
+            if not arquivo:
+                return self._json(404, {"erro": "vídeo não encontrado"})
+            self._servir_arquivo(arquivo, "image/jpeg" if nome.endswith(".jpg") else "video/mp4")
         elif caminho == "/api/estado":
             self._json(200, {
                 "motor": Estado.motor is not None,
