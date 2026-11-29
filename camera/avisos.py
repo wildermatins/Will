@@ -16,6 +16,8 @@ import time
 import urllib.error
 import urllib.request
 
+from ronda import limpar_config
+
 PADRAO = {
     "ativo": False,
     "servidor": "https://ntfy.sh",
@@ -29,6 +31,7 @@ PADRAO = {
     "problemas": True,
 }
 TIPOS = ("movimento", "sem_movimento", "problemas")
+GUARDAR = ("ativo", "topico") + TIPOS  # o resto segue o PADRAO (para melhorias futuras valerem)
 MINUTOS_PARA_PROBLEMA = 10
 
 
@@ -39,7 +42,8 @@ def novo_topico():
 class Avisos:
     def __init__(self, config, salvar, link_painel=None, log=print):
         """salvar(config): grava as preferências; link_painel: endereço aberto ao tocar no aviso."""
-        self.cfg = dict(PADRAO, **(config or {}))
+        self.config_usuario = limpar_config(config, GUARDAR, {}, PADRAO)
+        self.cfg = dict(PADRAO, **self.config_usuario)
         self.salvar = salvar
         self.link_painel = link_painel
         self.log = log
@@ -53,7 +57,7 @@ class Avisos:
         self.ultimo_envio = None
         if not self.cfg["topico"]:
             self.cfg["topico"] = novo_topico()
-            self.salvar(dict(self.cfg))
+            self._salvar()
 
     # ------------------------------------------------------------------ painel
 
@@ -75,8 +79,13 @@ class Avisos:
             for chave in ("ativo",) + TIPOS:
                 if chave in mudancas:
                     self.cfg[chave] = bool(mudancas[chave])
-            self.salvar(dict(self.cfg))
+            self._salvar()
         return self.estado()
+
+    def _salvar(self):
+        for chave in GUARDAR:
+            self.config_usuario[chave] = self.cfg[chave]
+        self.salvar(dict(self.config_usuario))
 
     def teste(self):
         return self._enviar("Teste da câmera", "Os avisos estão chegando. Toque para abrir o painel.",

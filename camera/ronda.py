@@ -45,10 +45,36 @@ PADRAO = {
 }
 LIMIAR_PARADO = 0.06  # menos de 6% da imagem mudou depois de mandar andar = câmera parada
 
+# O que a ronda guarda no config.json: só o que você marcou/mediu. O resto segue o PADRAO do
+# programa, para as melhorias novas valerem sem precisar apagar nada.
+GUARDAR = ("ativa", "total_passos", "ponto_padrao", "trecho_inicio", "trecho_fim")
+# Padrões da primeira versão, que eram salvos junto por engano: se o valor salvo é igual a
+# um deles, era só o padrão antigo (não uma escolha sua) e é descartado ao ligar.
+PADRAO_V1 = {"intervalo_horas": 3, "hora_inicio": 8, "hora_fim": 21, "minutos_sem_movimento": 15,
+             "minutos_ate_a_primeira": 30, "passos_por_parada": 10, "segundos_por_parada": 6,
+             "passos_calibracao": 8, "max_passos": 400, "segundos_imagem": 3.0,
+             "segundos_por_passo": 0.5, "encostar_na_ponta": True}
+
+
+def limpar_config(config, guardar, padroes_antigos, padrao_atual):
+    """Tira do config salvo os valores que eram só padrões (antigos ou atuais)."""
+    limpo = {}
+    for chave, valor in (config or {}).items():
+        if chave in guardar:
+            limpo[chave] = valor
+        elif chave in padroes_antigos and padroes_antigos[chave] == valor:
+            continue
+        elif chave in padrao_atual and padrao_atual[chave] == valor:
+            continue
+        else:
+            limpo[chave] = valor  # um ajuste feito à mão no config.json: mantém
+    return limpo
+
 
 class Ronda:
     def __init__(self, config, motor, gravador, trava_motor, salvar, log=print):
-        self.cfg = dict(PADRAO, **(config or {}))
+        self.config_usuario = limpar_config(config, GUARDAR, PADRAO_V1, PADRAO)
+        self.cfg = dict(PADRAO, **self.config_usuario)
         self.motor = motor
         self.gravador = gravador
         self.trava_motor = trava_motor
@@ -343,4 +369,6 @@ class Ronda:
         self.log("[ronda] " + self.mensagem)
 
     def _salvar(self):
-        self.salvar(dict(self.cfg))
+        for chave in GUARDAR:
+            self.config_usuario[chave] = self.cfg[chave]
+        self.salvar(dict(self.config_usuario))
