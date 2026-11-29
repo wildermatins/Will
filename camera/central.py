@@ -18,6 +18,7 @@ import argparse
 import getpass
 import glob
 import ipaddress
+import re
 import socket
 import json
 import os
@@ -111,6 +112,14 @@ def url_camera(cfg, caminho):
     return f"rtsp://{usuario}:{senha}@{cfg['ip']}:{cfg['porta_rtsp']}{caminho}"
 
 
+def registrar(prefixo=""):
+    """Função de log que começa cada linha com a hora local do celular."""
+    return lambda texto: print(f"{time.strftime('%H:%M:%S')} {prefixo}{texto}", flush=True)
+
+
+HORA_UTC_DO_MEDIAMTX = re.compile(r"^\d{4}/\d{2}/\d{2} \d{2}:\d{2}:\d{2} ")
+
+
 def descobrir_ip_tailscale():
     """IP do S20 FE na rede Tailscale (100.64.0.0/10), ou None se o Tailscale estiver desligado.
     Só pergunta ao sistema qual seria o caminho até o endereço interno do Tailscale;
@@ -148,11 +157,9 @@ paths:
   sala:
     source: "{url_camera(cfg, cfg['caminho_hd'])}"
     sourceOnDemand: yes
-    rtspTransport: tcp
   sala_leve:
     source: "{url_camera(cfg, cfg['caminho_leve'])}"
     sourceOnDemand: yes
-    rtspTransport: tcp
 """
 
 
@@ -167,7 +174,8 @@ def iniciar_mediamtx(cfg, ips_central):
 
     def repassar_mensagens():
         for linha in proc.stdout:
-            print(f"  [vídeo] {linha.rstrip()}")
+            # o MediaMTX escreve a hora em UTC no Android: troca pela hora local
+            print(f"{time.strftime('%H:%M:%S')} [vídeo] {HORA_UTC_DO_MEDIAMTX.sub('', linha.rstrip())}")
 
     threading.Thread(target=repassar_mensagens, daemon=True).start()
     time.sleep(2)
@@ -427,7 +435,7 @@ def main():
         cfg_ia = dict({"ativa": True, "limiar": 0.35}, **(cfg.get("ia") or {}))
         if cfg_ia["ativa"]:
             if ia.dependencias_ok():
-                modelo = ia.preparar_modelo(os.path.join(PASTA, "ia"), log=lambda t: print(f"  [IA] {t}"))
+                modelo = ia.preparar_modelo(os.path.join(PASTA, "ia"), log=registrar("[IA] "))
                 if modelo:
                     try:
                         detector = ia.DetectorIA(modelo, limiar=cfg_ia["limiar"])
@@ -437,7 +445,7 @@ def main():
             else:
                 print("  [IA] desligada: rode  pkg install -y python-numpy python-onnxruntime")
         Estado.gravador = Gravador(cfg.get("gravacao"), entrada("sala"), entrada("sala_leve"), PASTA,
-                                   log=lambda texto: print(f"  [gravação] {texto}"), ia=detector)
+                                   log=registrar("[gravação] "), ia=detector)
         if not Estado.gravador.iniciar():
             Estado.gravador = None
 
@@ -448,7 +456,7 @@ def main():
         ip_link = Estado.ip_tailscale or Estado.ip_central
         Estado.avisos = Avisos(cfg.get("avisos"), salvar_avisos,
                                link_painel=f"http://{ip_link}:{PORTA_PAINEL}" if ip_link else None,
-                               log=lambda texto: print(f"  {texto}"))
+                               log=registrar())
         Estado.avisos.gravador = Estado.gravador
         Estado.gravador.ao_movimento = Estado.avisos.movimento_detectado
         Estado.avisos.iniciar()
@@ -461,7 +469,7 @@ def main():
         print("Motor conectado.")
         if Estado.gravador:
             Estado.ronda = Ronda(cfg.get("ronda"), Estado.motor, Estado.gravador, Estado.trava_motor,
-                                 lambda c: salvar_secao("ronda", c), log=lambda t: print(f"  {t}"))
+                                 lambda c: salvar_secao("ronda", c), log=registrar())
             Estado.ronda.iniciar()
             situacao = "calibrada" if Estado.ronda.calibrada() else "será calibrada na primeira vez"
             print(f"Ronda ligada ({situacao}); a primeira em {Estado.ronda.cfg['minutos_ate_a_primeira']} min.")
