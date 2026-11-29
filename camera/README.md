@@ -236,3 +236,17 @@ páginas estão na pasta `docs/` deste repositório e são servidas pelo GitHub 
 3. **rclone** no Termux: `rclone config` → `e` (editar) → `drive` → colar o `client_id` e o
    `client_secret` → `scope` = `drive.file` → refazer a autorização no navegador. O Google
    mostra o aviso "app não verificado": toque em *Avançado* e depois em *Acessar*.
+
+### Colocar a chave própria no rclone (S20 FE)
+
+Baixe o `client_secret_....json` do Google Cloud para a pasta Downloads do S20 FE e rode:
+
+```sh
+cd ~/Will && git pull
+python camera/configurar_drive.py
+```
+
+O script coloca o client ID e o client secret no remoto `drive` do rclone e refaz a
+autorização no navegador. Ele também renomeia a pasta antiga do Drive para
+"Cachorrinhas (chave antiga)": com a permissão `drive.file`, a chave nova não enxerga os
+arquivos criados pela chave anterior. Por fim, oferece apagar o JSON do celular.
