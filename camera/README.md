@@ -289,7 +289,10 @@ gravação ligada e só se nada se mexeu nos últimos 15 minutos. Na primeira ve
 ronda vai até a ponta esquerda, percorre tudo parando 6 s a cada 10 passos e volta ao
 **ponto padrão**. Se a IA vir as cachorrinhas, a melhor foto vai para o Drive (`..._ronda_cachorro.jpg`).
 
-No painel, o quadro **Ronda** liga e desliga, faz uma ronda na hora, calibra de novo ou
-usa a posição atual como ponto padrão. Ajustes em `config.json`, seção `"ronda"`:
+No painel, o quadro **Ronda** liga e desliga, faz uma ronda na hora e leva a câmera ao
+ponto padrão. Em **Marcar o trecho e o ponto padrão**, com as setas do painel você marca o
+**início** e o **fim** da área que interessa (para a ronda não ficar olhando a parede) e o
+**ponto padrão**. A ronda só para e olha dentro desse trecho. Antes de cada ronda, ela
+encosta rápido na ponta mais próxima para a contagem de passos não acumular erro. Ajustes em `config.json`, seção `"ronda"`:
 `"intervalo_horas"`, `"hora_inicio"`, `"hora_fim"`, `"minutos_sem_movimento"`,
 `"passos_por_parada"`, `"segundos_por_parada"`.

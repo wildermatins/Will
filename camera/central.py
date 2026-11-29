@@ -306,7 +306,9 @@ class Painel(BaseHTTPRequestHandler):
             return self._json(503, {"erro": "motor não conectado"})
         if not Estado.trava_motor.acquire(blocking=False):
             if Estado.ronda and Estado.ronda.fazendo:
-                return self._json(409, {"erro": "a câmera está fazendo a ronda; espere terminar"})
+                ocupada = {"calibrando": "calibrando", "ronda": "fazendo a ronda",
+                           "indo": "indo para o ponto padrão"}.get(Estado.ronda.fazendo, "ocupada")
+                return self._json(409, {"erro": f"a câmera está {ocupada}; espere terminar"})
             return self._json(409, {"erro": "a câmera ainda está se mexendo"})
         threading.Thread(target=mover_em_segundo_plano, args=(dx, dy, quantidade), daemon=True).start()
         self._json(200, {"ok": True, "passos": quantidade})

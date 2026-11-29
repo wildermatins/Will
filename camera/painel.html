@@ -181,13 +181,34 @@
     <dl class="dados">
       <dt>Agora</dt><dd id="ronda-agora">—</dd>
       <dt>Próxima</dt><dd id="ronda-proxima">—</dd>
-      <dt>Calibração</dt><dd id="ronda-calib">—</dd>
+      <dt>Trecho da ronda</dt><dd id="ronda-trecho">—</dd>
+      <dt>Ponto padrão</dt><dd id="ronda-padrao">—</dd>
+      <dt>Câmera agora</dt><dd id="ronda-pos">—</dd>
     </dl>
     <div class="acoes" style="margin-top:12px">
       <button type="button" class="botao-sec" data-ronda="agora">Fazer ronda agora</button>
-      <button type="button" class="botao-sec" data-ronda="ponto_padrao">Usar posição atual como ponto padrão</button>
-      <button type="button" class="botao-sec" data-ronda="calibrar">Calibrar de novo</button>
+      <button type="button" class="botao-sec" data-ronda="ir_padrao">Ir para o ponto padrão</button>
     </div>
+    <details class="ajuda" id="ronda-config">
+      <summary>Marcar o trecho e o ponto padrão</summary>
+      <ol>
+        <li>Com as setas ◀ ▶ lá em cima, gire até o <strong>começo</strong> da área que interessa e toque em
+          <strong>Marcar início</strong>.</li>
+        <li>Gire até o <strong>fim</strong> da área e toque em <strong>Marcar fim</strong>.</li>
+        <li>Gire até onde a câmera deve ficar parada e toque em <strong>Marcar ponto padrão</strong>.</li>
+      </ol>
+      <div class="acoes" style="margin-top:10px">
+        <button type="button" class="botao-sec" data-ronda="marcar_inicio">Marcar início</button>
+        <button type="button" class="botao-sec" data-ronda="marcar_fim">Marcar fim</button>
+        <button type="button" class="botao-sec" data-ronda="ponto_padrao">Marcar ponto padrão</button>
+      </div>
+      <div class="acoes" style="margin-top:10px">
+        <button type="button" class="botao-sec" data-ronda="limpar_trecho">Apagar trecho (giro inteiro)</button>
+        <button type="button" class="botao-sec" data-ronda="calibrar">Calibrar de novo</button>
+      </div>
+      <p style="margin:8px 0 0;color:var(--suave)">A ronda para e olha só dentro do trecho. Antes, ela encosta
+        rápido na ponta mais próxima para não errar a contagem dos passos.</p>
+    </details>
     <p id="ronda-msg" class="dica" role="status" style="margin:10px 0 0"></p>
   </section>
 
@@ -340,9 +361,18 @@
     rChave.setAttribute("aria-pressed", String(r.ativa));
     rChave.textContent = r.ativa ? "Ronda ligada" : "Ronda desligada";
     const t = (id, v) => document.getElementById(id).textContent = v;
-    t("ronda-agora", r.fazendo === "calibrando" ? "calibrando… (alguns minutos)" : r.fazendo === "ronda" ? "fazendo a ronda…" : "parada no ponto padrão");
+    t("ronda-agora", r.fazendo === "calibrando" ? "calibrando… (alguns minutos)" : r.fazendo === "ronda" ? "fazendo a ronda…"
+      : r.fazendo === "indo" ? "indo para o ponto padrão…" : r.posicao !== null && r.posicao === r.ponto_padrao ? "no ponto padrão" : "parada");
     t("ronda-proxima", r.ativa ? `${r.proxima} · a cada ${r.intervalo_horas} h, das ${r.horario[0]}h às ${r.horario[1]}h` : "desligada");
-    t("ronda-calib", r.calibrada ? `${r.total_passos} passos de ponta a ponta` : "ainda não (calibra sozinha na 1ª ronda)");
+    if (r.calibrada) {
+      t("ronda-trecho", r.trecho_marcado ? `passo ${r.trecho[0]} ao ${r.trecho[1]} (de 0 a ${r.total_passos})`
+        : `giro inteiro (0 a ${r.total_passos} passos)`);
+      t("ronda-padrao", `passo ${r.ponto_padrao}`);
+      t("ronda-pos", r.posicao === null ? "—" : `passo ${r.posicao}`);
+    } else {
+      t("ronda-trecho", "calibra sozinha na 1ª ronda");
+      t("ronda-padrao", "—"); t("ronda-pos", "—");
+    }
     if (r.mensagem && !rondaMsgFixa) t("ronda-msg", r.mensagem);
     document.querySelectorAll("[data-ronda]").forEach(b => b.disabled = !!r.fazendo);
   }
@@ -362,6 +392,7 @@
   rChave.addEventListener("click", () => enviarRonda({ ativa: rChave.getAttribute("aria-pressed") !== "true" }));
   document.querySelectorAll("[data-ronda]").forEach(b => b.addEventListener("click", () => {
     if (b.dataset.ronda === "calibrar" && !confirm("A câmera vai girar de ponta a ponta para medir o giro (alguns minutos). Continuar?")) return;
+    if (b.dataset.ronda === "limpar_trecho" && !confirm("Apagar o trecho marcado? A ronda volta a percorrer o giro inteiro.")) return;
     enviarRonda({ acao: b.dataset.ronda });
   }));
 

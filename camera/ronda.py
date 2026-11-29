@@ -5,9 +5,12 @@ Calibração (uma vez, automática): a câmera vai para a esquerda até a imagem
 (chegou na ponta), depois para a direita até a outra ponta, contando os passos, e volta.
 A posição de onde ela saiu vira o "ponto padrão".
 
-Ronda: vai até a ponta esquerda, percorre tudo para a direita parando alguns segundos a
-cada trecho e volta ao ponto padrão. Se a IA vir cachorro, manda para o Drive uma foto
-(a melhor da ronda). Só acontece no horário escolhido, com a gravação ligada e quando
+Trecho: com as setas do painel você marca o INÍCIO e o FIM da área que interessa (para não
+ficar olhando a parede) e o PONTO PADRÃO, onde a câmera fica no resto do tempo.
+
+Ronda: encosta rapidamente na ponta mais próxima (para a contagem de passos não acumular
+erro), vai ao início do trecho, percorre até o fim parando alguns segundos a cada pedaço e
+volta ao ponto padrão. Se a IA vir cachorro, manda para o Drive uma foto (a melhor da ronda). Só acontece no horário escolhido, com a gravação ligada e quando
 nada se mexeu nos últimos minutos (se elas estão aparecendo, não precisa procurar).
 """
 
@@ -29,6 +32,9 @@ PADRAO = {
     "max_passos": 400,
     "total_passos": None,       # de uma ponta à outra (medido na calibração)
     "ponto_padrao": None,       # passos contados a partir da ponta esquerda
+    "trecho_inicio": None,      # área da ronda (passos a partir da ponta esquerda);
+    "trecho_fim": None,         # sem marcar = o giro inteiro
+    "encostar_na_ponta": True,  # a cada ronda, acerta a contagem encostando na ponta mais próxima
     "segundos_imagem": 3.0,     # tempo para a imagem nova chegar depois de mexer
     "segundos_por_passo": 0.5,
 }
@@ -55,9 +61,20 @@ class Ronda:
     def calibrada(self):
         return bool(self.cfg["total_passos"]) and self.cfg["ponto_padrao"] is not None
 
+    def trecho(self):
+        """(início, fim) da área da ronda, em passos a partir da ponta esquerda."""
+        c = self.cfg
+        total = c["total_passos"] or 0
+        inicio = c["trecho_inicio"] if c["trecho_inicio"] is not None else 0
+        fim = c["trecho_fim"] if c["trecho_fim"] is not None else total
+        inicio, fim = sorted((max(0, min(total, inicio)), max(0, min(total, fim))))
+        return inicio, fim
+
     def estado(self):
         c = self.cfg
         return {
+            "trecho": list(self.trecho()) if self.calibrada() else None,
+            "trecho_marcado": c["trecho_inicio"] is not None or c["trecho_fim"] is not None,
             "ativa": c["ativa"],
             "calibrada": self.calibrada(),
             "fazendo": self.fazendo,
@@ -80,15 +97,30 @@ class Ronda:
         return self.estado()
 
     def pedir(self, acao):
-        """acao: 'agora', 'calibrar' ou 'ponto_padrao'. Devolve (ok, mensagem)."""
+        """acao: agora, calibrar, ir_padrao, ponto_padrao, marcar_inicio, marcar_fim ou
+        limpar_trecho. Devolve (ok, mensagem)."""
         if self.fazendo:
-            return False, "a câmera já está fazendo a " + ("calibração" if self.fazendo == "calibrando" else "ronda")
-        if acao == "ponto_padrao":
-            if self.posicao is None:
-                return False, "calibre a ronda primeiro"
-            self.cfg["ponto_padrao"] = self.posicao
+            return False, {"calibrando": "a câmera está calibrando", "ronda": "a câmera está fazendo a ronda",
+                           "indo": "a câmera está indo para o ponto padrão"}[self.fazendo]
+        marcas = {"ponto_padrao": ("ponto_padrao", "ponto padrão"),
+                  "marcar_inicio": ("trecho_inicio", "início do trecho"),
+                  "marcar_fim": ("trecho_fim", "fim do trecho")}
+        if acao in marcas:
+            if self.posicao is None or not self.calibrada():
+                return False, "faça a primeira ronda (calibração) antes de marcar posições"
+            chave, nome = marcas[acao]
+            self.cfg[chave] = self.posicao
             self._salvar()
-            return True, "ponto padrão atualizado"
+            return True, f"{nome} marcado no passo {self.posicao}"
+        if acao == "limpar_trecho":
+            self.cfg["trecho_inicio"] = self.cfg["trecho_fim"] = None
+            self._salvar()
+            return True, "trecho apagado: a ronda volta a percorrer o giro inteiro"
+        if acao == "ir_padrao":
+            if not self.calibrada() or self.posicao is None:
+                return False, "faça a primeira ronda (calibração) antes"
+            threading.Thread(target=self._executar, args=(False, True), daemon=True).start()
+            return True, "indo para o ponto padrão"
         if acao not in ("agora", "calibrar"):
             return False, "ação desconhecida"
         threading.Thread(target=self._executar, args=(acao == "calibrar",), daemon=True).start()
@@ -129,9 +161,20 @@ class Ronda:
 
     # ------------------------------------------------------------------ execução
 
-    def _executar(self, calibrar):
+    def _executar(self, calibrar, so_ir_padrao=False):
         if not self.trava_motor.acquire(timeout=30):
             self.mensagem = "motor ocupado; tento mais tarde"
+            return
+        if so_ir_padrao:
+            try:
+                self.fazendo = "indo"
+                self._ir_para(self.cfg["ponto_padrao"])
+                self.mensagem = "câmera no ponto padrão"
+            except Exception as e:
+                self.mensagem = f"erro: {e}"
+            finally:
+                self.fazendo = None
+                self.trava_motor.release()
             return
         try:
             if calibrar or not self.calibrada():
@@ -207,27 +250,53 @@ class Ronda:
         self.log(f"[ronda] calibrada: {total} passos de ponta a ponta; ponto padrão no passo {esquerda}")
         return True
 
+    def _ir_para(self, alvo):
+        atual = self.posicao if self.posicao is not None else self.cfg["ponto_padrao"]
+        if alvo > atual:
+            self._mover(+1, alvo - atual)
+        elif alvo < atual:
+            self._mover(-1, atual - alvo)
+        self.posicao = alvo
+
+    def _encostar_na_ponta(self):
+        """Encosta na ponta mais próxima (sem parar para olhar) e acerta a contagem."""
+        c = self.cfg
+        total = c["total_passos"]
+        atual = self.posicao if self.posicao is not None else c["ponto_padrao"]
+        folga = 2 * c["passos_calibracao"]
+        if atual <= total - atual:
+            self._mover(-1, atual + folga)
+            self.posicao = 0
+        else:
+            self._mover(+1, total - atual + folga)
+            self.posicao = total
+
+    def _olhar(self, numero, melhor):
+        """Espera a imagem da parada e pergunta à IA. Devolve a melhor visão até agora."""
+        c = self.cfg
+        inicio_parada = time.time()
+        _, rgb = self._quadro_depois(self._fim_movimento + c["segundos_imagem"])
+        if rgb is not None and self.gravador.ia:
+            achados = self.gravador.analisar_agora(rgb)
+            if achados and (melhor is None or achados[0][1] > melhor[0]):
+                melhor = (achados[0][1], rgb, numero)
+        time.sleep(max(0, c["segundos_por_parada"] - (time.time() - inicio_parada)))
+        return melhor
+
     def _ronda(self):
         c = self.cfg
-        total, padrao = c["total_passos"], c["ponto_padrao"]
-        atual = self.posicao if self.posicao is not None else padrao
-        self._mover(-1, atual + 2 * c["passos_calibracao"])  # com folga, para garantir a ponta
-        self.posicao = 0
-        melhor, paradas = None, 0  # (confiança, imagem, parada) da melhor visão de cachorro
-        while self.posicao < total:
-            n = min(c["passos_por_parada"], total - self.posicao)
-            self._mover(+1, n)
-            self.posicao += n
+        padrao = c["ponto_padrao"]
+        inicio, fim = self.trecho()
+        if c["encostar_na_ponta"]:
+            self._encostar_na_ponta()
+        self._ir_para(inicio)
+        melhor, paradas = None, 1  # melhor = (confiança, imagem, parada) da melhor visão de cachorro
+        melhor = self._olhar(paradas, melhor)
+        while self.posicao < fim:
+            self._ir_para(min(fim, self.posicao + c["passos_por_parada"]))
             paradas += 1
-            inicio_parada = time.time()
-            _, rgb = self._quadro_depois(self._fim_movimento + c["segundos_imagem"])
-            if rgb is not None and self.gravador.ia:
-                achados = self.gravador.analisar_agora(rgb)
-                if achados and (melhor is None or achados[0][1] > melhor[0]):
-                    melhor = (achados[0][1], rgb, paradas)
-            time.sleep(max(0, c["segundos_por_parada"] - (time.time() - inicio_parada)))
-        self._mover(-1, total - padrao)
-        self.posicao = padrao
+            melhor = self._olhar(paradas, melhor)
+        self._ir_para(padrao)
         foto = None
         if melhor:
             foto = self.gravador.salvar_foto(melhor[1], time.strftime("%Y-%m-%d_%Hh%Mm%Ss") + "_ronda_cachorro.jpg")
