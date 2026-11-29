@@ -148,9 +148,11 @@ paths:
   sala:
     source: "{url_camera(cfg, cfg['caminho_hd'])}"
     sourceOnDemand: yes
+    rtspTransport: tcp
   sala_leve:
     source: "{url_camera(cfg, cfg['caminho_leve'])}"
     sourceOnDemand: yes
+    rtspTransport: tcp
 """
 
 

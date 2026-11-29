@@ -453,15 +453,19 @@ class Gravador:
     # ------------------------------------------------------------------ cópia no celular
 
     def _arquivar(self, caminho):
-        """Guarda uma cópia para o painel (link físico: não ocupa espaço dobrado)."""
+        """Guarda uma cópia para o painel. Nunca pode impedir o vídeo de ir para o Drive."""
         destino = os.path.join(self.pasta_arquivo, os.path.basename(caminho))
+        link = getattr(os, "link", None)  # o Python do Android (Termux) não tem os.link
         try:
-            os.link(caminho, destino)
-        except OSError:
-            try:
-                shutil.copy2(caminho, destino)
-            except OSError as e:
-                self.log(f"[arquivo] não consegui guardar a cópia: {e}")
+            if link:
+                try:
+                    link(caminho, destino)  # link físico: não ocupa espaço dobrado
+                    return
+                except (OSError, NotImplementedError):
+                    pass
+            shutil.copy2(caminho, destino)
+        except Exception as e:
+            self.log(f"[arquivo] não consegui guardar a cópia para o painel: {e}")
 
     def _limpar_arquivo(self, agora):
         arquivos = sorted(_arquivos_para_enviar(self.pasta_arquivo), key=os.path.getmtime)
