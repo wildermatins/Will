@@ -219,6 +219,8 @@ def mover_em_segundo_plano(dx, dy, quantidade):
             # a imagem inteira muda quando a câmera gira: isso não é movimento das cachorrinhas
             Estado.gravador.ignorar_movimento(quantidade * SEGUNDOS_POR_PASSO + 4)
         Estado.motor.passos(dx, dy, quantidade, intervalo=SEGUNDOS_POR_PASSO)
+        if Estado.gravador:
+            Estado.gravador.ignorar_movimento(4)  # o motor pode ter demorado mais que o previsto
     finally:
         Estado.trava_motor.release()
 

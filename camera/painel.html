@@ -213,10 +213,12 @@
       </div>
       <div class="acoes" style="margin-top:10px">
         <button type="button" class="botao-sec" data-ronda="limpar_trecho">Apagar trecho (giro inteiro)</button>
+        <button type="button" class="botao-sec" data-ronda="acertar">Acertar contagem agora</button>
         <button type="button" class="botao-sec" data-ronda="calibrar">Calibrar de novo</button>
       </div>
-      <p style="margin:8px 0 0;color:var(--suave)">A ronda para e olha só dentro do trecho. Antes, ela encosta
-        rápido na ponta mais próxima para não errar a contagem dos passos.</p>
+      <p style="margin:8px 0 0;color:var(--suave)">A ronda vai direto ao início do trecho e só para e olha
+        dentro dele. Uma vez por dia, às 4h, a câmera encosta na ponta mais próxima e volta, para a contagem de
+        passos não acumular erro. Se os pontos parecerem deslocados, use "Acertar contagem agora".</p>
     </details>
     <p id="ronda-msg" class="dica" role="status" style="margin:10px 0 0"></p>
   </section>
@@ -371,7 +373,7 @@
     rChave.textContent = r.ativa ? "Ronda ligada" : "Ronda desligada";
     const t = (id, v) => document.getElementById(id).textContent = v;
     t("ronda-agora", r.fazendo === "calibrando" ? "calibrando… (alguns minutos)" : r.fazendo === "ronda" ? "fazendo a ronda…"
-      : r.fazendo === "indo" ? "indo para o ponto padrão…" : r.posicao !== null && r.posicao === r.ponto_padrao ? "no ponto padrão" : "parada");
+      : r.fazendo === "indo" ? "movendo…" : r.posicao !== null && r.posicao === r.ponto_padrao ? "no ponto padrão" : "parada");
     t("ronda-proxima", r.ativa ? `${r.proxima} · a cada ${r.intervalo_horas} h, das ${r.horario[0]}h às ${r.horario[1]}h` : "desligada");
     if (r.calibrada) {
       t("ronda-trecho", r.trecho_marcado ? `passo ${r.trecho[0]} ao ${r.trecho[1]} (de 0 a ${r.total_passos})`

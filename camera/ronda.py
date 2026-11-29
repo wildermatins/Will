@@ -8,9 +8,13 @@ A posição de onde ela saiu vira o "ponto padrão".
 Trecho: com as setas do painel você marca o INÍCIO e o FIM da área que interessa (para não
 ficar olhando a parede) e o PONTO PADRÃO, onde a câmera fica no resto do tempo.
 
-Ronda: encosta rapidamente na ponta mais próxima (para a contagem de passos não acumular
-erro), vai ao início do trecho, percorre até o fim parando alguns segundos a cada pedaço e
-volta ao ponto padrão. Se a IA vir cachorro, manda para o Drive uma foto (a melhor da ronda). Só acontece no horário escolhido, com a gravação ligada e quando
+Ronda: vai direto ao início do trecho, percorre até o fim parando alguns segundos a cada
+pedaço e volta ao ponto padrão. Se a IA vir cachorro, manda para o Drive uma foto (a melhor
+da ronda).
+
+Acerto da contagem: como a posição é contada em passos, uma vez por dia (de madrugada, sem
+ninguém olhando) a câmera encosta na ponta mais próxima e volta ao ponto padrão, para a
+contagem não ir acumulando erro. Só acontece no horário escolhido, com a gravação ligada e quando
 nada se mexeu nos últimos minutos (se elas estão aparecendo, não precisa procurar).
 """
 
@@ -34,7 +38,8 @@ PADRAO = {
     "ponto_padrao": None,       # passos contados a partir da ponta esquerda
     "trecho_inicio": None,      # área da ronda (passos a partir da ponta esquerda);
     "trecho_fim": None,         # sem marcar = o giro inteiro
-    "encostar_na_ponta": True,  # a cada ronda, acerta a contagem encostando na ponta mais próxima
+    "encostar_na_ponta": False,  # True = acertar a contagem antes de toda ronda (passa pela parede)
+    "hora_acerto": 4,            # acerto diário da contagem (None = nunca)
     "segundos_imagem": 3.0,     # tempo para a imagem nova chegar depois de mexer
     "segundos_por_passo": 0.5,
 }
@@ -55,6 +60,7 @@ class Ronda:
         self.ultima = None
         self.proxima = time.time() + self.cfg["minutos_ate_a_primeira"] * 60
         self._fim_movimento = 0.0
+        self._dia_do_acerto = time.strftime("%Y-%m-%d")  # o primeiro acerto é na próxima madrugada
 
     # ------------------------------------------------------------------ painel
 
@@ -120,11 +126,15 @@ class Ronda:
             self.mensagem = "trecho apagado: a ronda volta a percorrer o giro inteiro"
             self.log(f"[ronda] {self.mensagem}")
             return True, self.mensagem
-        if acao == "ir_padrao":
+        if acao in ("ir_padrao", "acertar"):
             if not self.calibrada() or self.posicao is None:
                 return False, "faça a primeira ronda (calibração) antes"
-            threading.Thread(target=self._executar, args=(False, True), daemon=True).start()
-            return True, "indo para o ponto padrão"
+            if acao == "ir_padrao":
+                threading.Thread(target=self._executar, args=(False, True), daemon=True).start()
+                return True, "indo para o ponto padrão"
+            threading.Thread(target=self._executar, kwargs={"calibrar": False, "so_acertar": True},
+                             daemon=True).start()
+            return True, "acertando a contagem (vai até a ponta mais próxima e volta)"
         if acao not in ("agora", "calibrar"):
             return False, "ação desconhecida"
         threading.Thread(target=self._executar, args=(acao == "calibrar",), daemon=True).start()
@@ -145,11 +155,20 @@ class Ronda:
         while True:
             time.sleep(30)
             try:
-                if self._pode_comecar(time.time()):
+                if self._hora_do_acerto(time.time()):
+                    self._dia_do_acerto = time.strftime("%Y-%m-%d")
+                    self._executar(calibrar=False, so_acertar=True)
+                elif self._pode_comecar(time.time()):
                     self._executar(calibrar=not self.calibrada())
             except Exception as e:  # a ronda nunca pode derrubar a central
                 self.mensagem = f"erro: {e}"
                 self.log(f"[ronda] erro: {e}")
+
+    def _hora_do_acerto(self, agora):
+        hora = self.cfg["hora_acerto"]
+        return (hora is not None and self.calibrada() and not self.fazendo
+                and time.localtime(agora).tm_hour == hora
+                and self._dia_do_acerto != time.strftime("%Y-%m-%d", time.localtime(agora)))
 
     def _pode_comecar(self, agora):
         c, g = self.cfg, self.gravador
@@ -165,15 +184,20 @@ class Ronda:
 
     # ------------------------------------------------------------------ execução
 
-    def _executar(self, calibrar, so_ir_padrao=False):
+    def _executar(self, calibrar, so_ir_padrao=False, so_acertar=False):
         if not self.trava_motor.acquire(timeout=30):
             self.mensagem = "motor ocupado; tento mais tarde"
             return
-        if so_ir_padrao:
+        if so_ir_padrao or so_acertar:
             try:
                 self.fazendo = "indo"
+                if so_acertar:
+                    self.mensagem = "acertando a contagem de passos"
+                    self.log("[ronda] acertando a contagem de passos")
+                    self._encostar_na_ponta()
                 self._ir_para(self.cfg["ponto_padrao"])
-                self.mensagem = "câmera no ponto padrão"
+                self.mensagem = ("contagem acertada; câmera no ponto padrão" if so_acertar
+                                 else "câmera no ponto padrão")
             except Exception as e:
                 self.mensagem = f"erro: {e}"
             finally:
@@ -206,6 +230,8 @@ class Ronda:
         self.gravador.ignorar_movimento(passos * spp + self.cfg["segundos_imagem"] + 2)
         self.motor.passos(dx, 0, passos, intervalo=spp)
         self._fim_movimento = time.time()
+        # o motor de verdade pode demorar mais que o previsto: ignora a partir de quando parou
+        self.gravador.ignorar_movimento(self.cfg["segundos_imagem"] + 2)
 
     def _quadro_depois(self, momento, limite=20):
         g = self.gravador
@@ -293,13 +319,18 @@ class Ronda:
         inicio, fim = self.trecho()
         if c["encostar_na_ponta"]:
             self._encostar_na_ponta()
+        total_paradas = 1 + -(-(fim - inicio) // max(1, c["passos_por_parada"]))
+        self.mensagem = "indo para o início do trecho"
         self._ir_para(inicio)
         melhor, paradas = None, 1  # melhor = (confiança, imagem, parada) da melhor visão de cachorro
+        self.mensagem = f"ronda: parada {paradas} de {total_paradas} (passo {self.posicao})"
         melhor = self._olhar(paradas, melhor)
         while self.posicao < fim:
             self._ir_para(min(fim, self.posicao + c["passos_por_parada"]))
             paradas += 1
+            self.mensagem = f"ronda: parada {paradas} de {total_paradas} (passo {self.posicao})"
             melhor = self._olhar(paradas, melhor)
+        self.mensagem = "voltando ao ponto padrão"
         self._ir_para(padrao)
         foto = None
         if melhor:
