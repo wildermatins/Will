@@ -90,6 +90,22 @@
   .medidor span { display: block; height: 100%; width: 0; background: var(--destaque); transition: width .4s; }
   #grav-aviso { font-size: .85rem; color: var(--aviso); margin: 10px 0 0; }
   #grav-aviso:empty { display: none; }
+  .opcoes { display: grid; gap: 10px; margin: 4px 0 12px; }
+  .opcoes label { display: flex; gap: 10px; align-items: flex-start; font-size: .95rem; cursor: pointer; }
+  .opcoes input { width: 20px; height: 20px; margin: 1px 0 0; accent-color: var(--destaque); flex: none; }
+  .opcoes small { display: block; color: var(--suave); font-size: .82rem; }
+  fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+  fieldset:disabled { opacity: .5; }
+  .acoes { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .botao-sec {
+    border: 1px solid var(--borda); background: var(--botao); color: var(--texto); font: inherit; font-size: .9rem;
+    padding: 8px 14px; border-radius: 10px; cursor: pointer;
+  }
+  #av-status { font-size: .85rem; color: var(--suave); }
+  details.ajuda { margin-top: 12px; font-size: .9rem; }
+  details.ajuda summary { cursor: pointer; color: var(--destaque); }
+  details.ajuda ol { padding-left: 20px; margin: 8px 0 0; }
+  .topico { font-family: ui-monospace, Menlo, Consolas, monospace; background: var(--botao); padding: 2px 6px; border-radius: 6px; overflow-wrap: anywhere; }
 </style>
 </head>
 <body>
@@ -148,6 +164,38 @@
     </dl>
     <div class="medidor" aria-hidden="true"><span id="grav-medidor"></span></div>
     <p id="grav-aviso" role="status"></p>
+  </section>
+
+  <section class="cartao" aria-labelledby="titulo-av" id="cartao-av" hidden>
+    <div class="cabeca">
+      <h2 id="titulo-av">Avisos no celular</h2>
+      <button type="button" class="chave" id="av-chave" aria-pressed="false">Avisos desligados</button>
+    </div>
+    <fieldset id="av-opcoes">
+      <div class="opcoes">
+        <label><input type="checkbox" data-tipo="movimento">
+          <span>Movimento<small id="av-desc-mov">no máximo 1 aviso a cada 30 min</small></span></label>
+        <label><input type="checkbox" data-tipo="sem_movimento">
+          <span>Muito tempo sem movimento<small id="av-desc-sem">4 h parado, só das 7h às 22h</small></span></label>
+        <label><input type="checkbox" data-tipo="problemas">
+          <span>Problemas na central<small>câmera sem imagem ou Drive parado por mais de 10 min</small></span></label>
+      </div>
+    </fieldset>
+    <div class="acoes">
+      <button type="button" class="botao-sec" id="av-teste">Enviar aviso de teste</button>
+      <span id="av-status" role="status"></span>
+    </div>
+    <details class="ajuda">
+      <summary>Como receber no celular</summary>
+      <ol>
+        <li>Instale o app <strong>ntfy</strong> (Play Store ou App Store).</li>
+        <li>Toque em <strong>+</strong> e digite o tópico <span class="topico" id="av-topico">…</span>
+          <button type="button" class="botao-sec" id="av-copiar" style="padding:2px 10px;font-size:.8rem">copiar</button></li>
+        <li>Deixe o servidor padrão (ntfy.sh) e toque em <strong>Inscrever-se</strong>.</li>
+        <li>Toque em <strong>Enviar aviso de teste</strong> aqui no painel.</li>
+      </ol>
+      <p style="margin:8px 0 0;color:var(--suave)">O aviso é só texto; nenhuma imagem sai de casa. O tópico funciona como uma senha: não compartilhe.</p>
+    </details>
   </section>
 
   <p class="dica">
@@ -243,6 +291,52 @@
     } catch (e) { /* o próximo estado corrige a tela */ }
   });
 
+  const avChave = document.getElementById("av-chave");
+  let avEditando = false;
+  function mostrarAvisos(a) {
+    const cartao = document.getElementById("cartao-av");
+    if (!a) { cartao.hidden = true; return; }
+    cartao.hidden = false;
+    avChave.setAttribute("aria-pressed", String(a.ativo));
+    avChave.textContent = a.ativo ? "Avisos ligados" : "Avisos desligados";
+    document.getElementById("av-opcoes").disabled = !a.ativo;
+    if (!avEditando) {
+      document.querySelectorAll("[data-tipo]").forEach(c => c.checked = !!a.tipos[c.dataset.tipo]);
+    }
+    document.getElementById("av-desc-mov").textContent = `no máximo 1 aviso a cada ${a.minutos_entre_avisos} min`;
+    document.getElementById("av-desc-sem").textContent = `${a.horas_sem_movimento} h parado, só das ${a.horario[0]}h às ${a.horario[1]}h`;
+    document.getElementById("av-topico").textContent = a.topico;
+    const u = a.ultimo_envio;
+    document.getElementById("av-status").textContent = u ? `Último aviso: ${u.hora} ${u.ok ? "✓" : "(falhou)"}` : "";
+  }
+  async function enviarAvisos(url, corpo) {
+    try {
+      const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(corpo || {}) });
+      const dados = await r.json();
+      mostrarAvisos(dados);
+      return dados;
+    } catch (e) { document.getElementById("av-status").textContent = "Sem resposta da central."; }
+  }
+  avChave.addEventListener("click", () => enviarAvisos("/api/avisos", { ativo: avChave.getAttribute("aria-pressed") !== "true" }));
+  document.querySelectorAll("[data-tipo]").forEach(c => c.addEventListener("change", async () => {
+    avEditando = true;
+    await enviarAvisos("/api/avisos", { [c.dataset.tipo]: c.checked });
+    avEditando = false;
+  }));
+  document.getElementById("av-teste").addEventListener("click", async () => {
+    document.getElementById("av-status").textContent = "Enviando…";
+    const d = await enviarAvisos("/api/avisos/teste");
+    if (d) document.getElementById("av-status").textContent = d.teste_ok ? "Aviso de teste enviado ✓ Confira o celular." : "Não consegui enviar. A central está com internet?";
+  });
+  document.getElementById("av-copiar").addEventListener("click", async () => {
+    const t = document.getElementById("av-topico").textContent;
+    try { await navigator.clipboard.writeText(t); document.getElementById("av-copiar").textContent = "copiado"; }
+    catch (e) {
+      const sel = window.getSelection(), r = document.createRange();
+      r.selectNodeContents(document.getElementById("av-topico")); sel.removeAllRanges(); sel.addRange(r);
+    }
+  });
+
   async function atualizarEstado() {
     try {
       const r = await fetch("/api/estado", { cache: "no-store" });
@@ -253,6 +347,7 @@
       botoesMotor.forEach(b => b.disabled = !e.motor);
       if (!e.motor) aviso("Motor não conectado: só a imagem está disponível.", true);
       mostrarGravacao(e.gravacao);
+      mostrarAvisos(e.avisos);
       return true;
     } catch (err) {
       statusEl.className = "erro";

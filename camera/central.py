@@ -28,6 +28,7 @@ import time
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+from avisos import Avisos
 from controle_motor import Motor
 from gravador import Gravador
 from teste_camera import descobrir_ip_local, rtsp_describe, testar_onvif
@@ -178,6 +179,7 @@ def iniciar_mediamtx(cfg, ips_central):
 class Estado:
     motor = None
     gravador = None
+    avisos = None
     trava_motor = threading.Lock()
     ip_central = None
     ip_tailscale = None
@@ -226,6 +228,7 @@ class Painel(BaseHTTPRequestHandler):
                 "ip_camera": Estado.ip_camera,
                 "portas": {"webrtc": PORTA_WEBRTC, "hls": PORTA_HLS, "rtsp": PORTA_RTSP},
                 "gravacao": Estado.gravador.estado() if Estado.gravador else None,
+                "avisos": Estado.avisos.estado() if Estado.avisos else None,
             })
         else:
             self._json(404, {"erro": "não encontrado"})
@@ -236,6 +239,19 @@ class Painel(BaseHTTPRequestHandler):
 
     def do_POST(self):
         caminho = urllib.parse.urlsplit(self.path).path
+        if caminho in ("/api/avisos", "/api/avisos/teste"):
+            if Estado.avisos is None:
+                return self._json(503, {"erro": "avisos indisponíveis"})
+            if caminho.endswith("/teste"):
+                ok = Estado.avisos.teste()
+                return self._json(200 if ok else 502, dict(Estado.avisos.estado(), teste_ok=ok))
+            try:
+                pedido = self._ler_json()
+                if not isinstance(pedido, dict):
+                    raise TypeError
+            except (ValueError, TypeError):
+                return self._json(400, {"erro": "pedido inválido"})
+            return self._json(200, Estado.avisos.configurar(pedido))
         if caminho == "/api/gravacao":
             if Estado.gravador is None:
                 return self._json(503, {"erro": "gravação desligada"})
@@ -301,6 +317,19 @@ def main():
                                    log=lambda texto: print(f"  [gravação] {texto}"))
         if not Estado.gravador.iniciar():
             Estado.gravador = None
+
+    if Estado.gravador:
+        def salvar_avisos(preferencias):
+            cfg["avisos"] = preferencias
+            salvar_privado(ARQ_CONFIG, json.dumps(cfg, indent=2))
+
+        ip_link = Estado.ip_tailscale or Estado.ip_central
+        Estado.avisos = Avisos(cfg.get("avisos"), salvar_avisos,
+                               link_painel=f"http://{ip_link}:{PORTA_PAINEL}" if ip_link else None,
+                               log=lambda texto: print(f"  {texto}"))
+        Estado.avisos.gravador = Estado.gravador
+        Estado.gravador.ao_movimento = Estado.avisos.movimento_detectado
+        Estado.avisos.iniciar()
 
     print("Conectando ao motor...")
     onvif = testar_onvif(cfg["ip"], [554, 5000], [], cfg["usuario"], [(cfg["senha"], "digitada")],

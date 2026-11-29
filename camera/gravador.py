@@ -77,6 +77,8 @@ class Gravador:
         self.anterior = None
         self.ignorar_ate = 0.0
         self.ultima_fracao = 0.0
+        self.ultimo_movimento = None    # hora (time.time) do último quadro com movimento
+        self.ao_movimento = None        # função chamada quando começa um movimento (avisos)
         self.erros = {}                 # parte -> última mensagem de erro
         self.ultimo_video = None
         self.videos_hoje = collections.Counter()
@@ -205,6 +207,7 @@ class Gravador:
 
     def _analisar(self, quadro, agora):
         c = self.cfg
+        novo_evento = None
         with self.trava:
             anterior, self.anterior = self.anterior, quadro
             if anterior is None:
@@ -216,11 +219,14 @@ class Gravador:
             movimento = (self.ativo and agora >= self.ignorar_ate
                          and c["fracao_minima"] <= fracao < c["fracao_luz"])
             self.seguidos = self.seguidos + 1 if movimento else 0
+            if movimento:
+                self.ultimo_movimento = agora
 
             if self.evento is None:
                 if self.seguidos >= c["quadros_para_confirmar"]:
                     inicio = agora - self.seguidos / c["quadros_por_segundo"]
                     self.evento = {"inicio": inicio, "ultimo": agora}
+                    novo_evento = inicio
                     self.log(f"Movimento às {time.strftime('%H:%M:%S', time.localtime(inicio))} "
                              f"({fracao * 100:.1f}% da imagem)")
             else:
@@ -230,6 +236,8 @@ class Gravador:
                 longo = agora - self.evento["inicio"] >= c["duracao_maxima"]
                 if parado or longo:
                     self._fechar_evento(agora)
+        if novo_evento is not None and self.ao_movimento:
+            threading.Thread(target=self.ao_movimento, args=(novo_evento,), daemon=True).start()
 
     def _fechar_evento(self, agora):
         c = self.cfg

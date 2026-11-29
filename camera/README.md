@@ -250,3 +250,19 @@ O script coloca o client ID e o client secret no remoto `drive` do rclone e refa
 autorização no navegador. Ele também renomeia a pasta antiga do Drive para
 "Cachorrinhas (chave antiga)": com a permissão `drive.file`, a chave nova não enxerga os
 arquivos criados pela chave anterior. Por fim, oferece apagar o JSON do celular.
+
+## Avisos no celular (opcional, começam desligados)
+
+A central pode mandar notificações pelo app gratuito **ntfy** (Play Store/App Store), sem
+cadastro. No painel, o quadro **Avisos no celular** tem um botão para ligar e desligar
+e três tipos, cada um com a sua caixinha:
+
+- **Movimento:** no máximo um aviso a cada 30 minutos;
+- **Muito tempo sem movimento:** 4 h parado, só das 7h às 22h (não avisa de madrugada);
+- **Problemas na central:** câmera sem imagem ou Drive parado por mais de 10 minutos
+  (e um aviso quando volta ao normal).
+
+Os avisos são só texto (nenhuma imagem sai de casa). Tocar num aviso abre o painel
+pelo Tailscale. Para receber: no app ntfy, toque em **+** e digite o tópico que aparece no
+painel em "Como receber no celular". O tópico funciona como uma senha: não compartilhe.
+Os tempos e horários ficam em `~/.camera-cachorrinhas/config.json`, seção `"avisos"`.
