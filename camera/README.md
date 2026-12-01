@@ -357,3 +357,15 @@ chmod +x ~/.termux/boot/iniciar_no_boot.sh
 
 O que ela escreve vai para `~/central.log` (`tail -f ~/central.log` para acompanhar). Se
 você tentar abrir a central de novo com ela já rodando, ela avisa em vez de abrir outra.
+
+## Cartão SD da câmera
+
+O cartão é a **gravação reserva**: a câmera grava nele sozinha, mesmo se o S20 FE desligar.
+No Yoosee, deixe a câmera em **gravação contínua** (em loop). As gravações do cartão
+geralmente só abrem pelo app Yoosee ou lendo o cartão no computador. Para saber se a sua
+câmera também as libera por ONVIF (Profile G), o que permitiria a central buscar no cartão
+os trechos que perdeu, rode:
+
+```sh
+python teste_camera.py --ip 192.168.0.116 --servicos --sem-foto
+```

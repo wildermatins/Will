@@ -37,7 +37,7 @@ import urllib.request
 import uuid
 import xml.etree.ElementTree as ET
 
-VERSAO = "1.6"
+VERSAO = "1.7"
 
 USUARIO_PADRAO = "admin"
 # Senhas de fábrica comuns em câmeras Yoosee e similares ("" = senha vazia).
@@ -726,6 +726,36 @@ def testar_onvif(ip, portas_abertas, descobertos, usuario, senhas, permitir_senh
     return resultado
 
 
+SERVICOS_CONHECIDOS = {
+    "device": "dispositivo", "media": "vídeo", "ptz": "motor", "events": "eventos (ex.: movimento)",
+    "imaging": "imagem", "deviceio": "entradas/saídas", "analytics": "análise",
+    "recording": "GRAVAÇÕES DO CARTÃO", "search": "BUSCA NAS GRAVAÇÕES", "replay": "REPRODUZIR GRAVAÇÕES",
+}
+
+
+def listar_servicos_onvif(cam):
+    """Mostra os serviços ONVIF da câmera. Se aparecerem recording/search/replay (Profile G),
+    as gravações do cartão SD podem ser lidas sem o app Yoosee."""
+    titulo("Serviços ONVIF da câmera")
+    raiz = cam.chamar("<tds:GetServices><tds:IncludeCapability>false</tds:IncludeCapability></tds:GetServices>")
+    servicos = achar_todos(raiz, "Service")
+    if not servicos:
+        falha("A câmera não respondeu à lista de serviços.")
+        return []
+    nomes = []
+    for serv in servicos:
+        ns = texto_de(serv, "Namespace") or ""
+        chave = ns.rstrip("/").split("/")[-2] if ns.endswith("wsdl") else ns
+        chave = chave.lower()
+        nomes.append(chave)
+        info(f"{SERVICOS_CONHECIDOS.get(chave, chave)}: {texto_de(serv, 'XAddr') or '?'}")
+    if any(n in nomes for n in ("recording", "search", "replay")):
+        ok("A câmera parece liberar as gravações do cartão SD por ONVIF (Profile G)!")
+    else:
+        falha("As gravações do cartão SD não aparecem por ONVIF (só pelo app Yoosee ou lendo o cartão).")
+    return nomes
+
+
 def testar_motor(cam, url_ptz, token):
     """Gira um pouco para a direita e volta. Retorna True se a câmera aceitou os comandos."""
     token = _escapar_xml(token or "")
@@ -798,6 +828,8 @@ def main():
     parser.add_argument("--senha", help="senha da câmera (prefira digitar quando o programa pedir)")
     parser.add_argument("--testar-motor", action="store_true", help="gira a câmera sem perguntar")
     parser.add_argument("--sem-foto", action="store_true", help="não tenta tirar a foto de teste")
+    parser.add_argument("--servicos", action="store_true",
+                        help="lista os serviços ONVIF (ex.: se as gravações do cartão SD ficam acessíveis)")
     parser.add_argument("--varrer-portas", action="store_true",
                         help="com --ip: verifica as portas antes (algumas câmeras travam com isso)")
     parser.add_argument("--ajuda-senha", action="store_true", help="mostra onde achar a senha no app Yoosee")
@@ -965,6 +997,8 @@ O que verificar:
         onvif = testar_onvif(ip, portas, descobertos.get(ip, []), args.usuario, senhas_unicas,
                              permitir_senha=bool(rtsp["fluxos"]) or ip == args.ip)
         cam = onvif.pop("_cam", None)
+        if args.servicos and cam is not None:
+            listar_servicos_onvif(cam)
         motor_testado = None
         if onvif["endereco"]:
             ok(f"ONVIF respondeu em {onvif['endereco']}")
