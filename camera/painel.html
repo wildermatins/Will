@@ -181,6 +181,7 @@
       <dt>Agora</dt><dd id="grav-agora">—</dd>
       <dt>Hoje</dt><dd id="grav-hoje">—</dd>
       <dt id="grav-cachorro-rotulo" hidden>Cachorrinhas vistas</dt><dd id="grav-cachorro" hidden>—</dd>
+      <dt id="grav-pessoa-rotulo" hidden>Pessoas vistas</dt><dd id="grav-pessoa" hidden>—</dd>
       <dt>Último vídeo</dt><dd id="grav-ultimo">—</dd>
       <dt>Google Drive</dt><dd id="grav-drive">—</dd>
       <dt>No Drive</dt><dd id="grav-total">—</dd>
@@ -188,7 +189,7 @@
     <div class="medidor" aria-hidden="true"><span id="grav-medidor"></span></div>
     <div class="opcoes" id="grav-ia-opcoes" hidden style="margin-top:12px">
       <label><input type="checkbox" id="grav-so-cachorro">
-        <span>Enviar ao Drive só vídeos com cachorro<small>os outros movimentos (sombra, luz, cortina) são descartados</small></span></label>
+        <span>Enviar ao Drive só vídeos com cachorro ou pessoa<small>os outros movimentos (sombra, luz, cortina) são descartados</small></span></label>
     </div>
     <p id="grav-ia-desligada" class="dica" hidden style="margin:10px 0 0">IA desligada: no Termux rode
       <code>pkg install -y python-numpy python-onnxruntime</code> e reinicie a central.</p>
@@ -200,12 +201,35 @@
       <h2 id="titulo-videos">Vídeos gravados</h2>
       <div class="grupo" role="group" aria-label="Filtro dos vídeos">
         <button type="button" data-filtro="todos" aria-pressed="true">Todos</button>
-        <button type="button" data-filtro="cachorro" aria-pressed="false">🐶 Cachorro</button>
+        <button type="button" data-filtro="cachorro" aria-pressed="false">🐶</button>
+        <button type="button" data-filtro="pessoa" aria-pressed="false">🧑</button>
       </div>
     </div>
     <div class="player" id="player-video" hidden></div>
     <div id="lista-videos"></div>
     <p id="videos-vazio" hidden></p>
+  </section>
+
+  <section class="cartao" aria-labelledby="titulo-seguir" id="cartao-seguir" hidden>
+    <div class="cabeca">
+      <h2 id="titulo-seguir">Acompanhar</h2>
+      <button type="button" class="chave" id="seguir-chave" aria-pressed="true">Acompanhar ligado</button>
+    </div>
+    <div style="margin:2px 0 10px">
+      <span class="rotulo">Seguir</span>
+      <div class="grupo" role="group" aria-label="O que acompanhar">
+        <button type="button" data-alvo="cachorro" aria-pressed="false">🐶 Cachorros</button>
+        <button type="button" data-alvo="pessoa" aria-pressed="false">🧑 Pessoas</button>
+        <button type="button" data-alvo="ambos" aria-pressed="true">Ambos</button>
+      </div>
+    </div>
+    <dl class="dados">
+      <dt>Agora</dt><dd id="seguir-agora">—</dd>
+      <dt>Último giro</dt><dd id="seguir-ultimo">—</dd>
+    </dl>
+    <p class="dica" style="margin:10px 0 0">Quando a IA vê o alvo fora do centro, a câmera gira alguns passos e confere
+      de novo (segue em saltos). Cachorro tem prioridade; nunca sai do trecho da ronda; volta ao ponto padrão quando
+      ninguém aparece por <span id="seguir-min">5</span> min. Se você mexer nas setas, ela pausa por 2 min.</p>
   </section>
 
   <section class="cartao" aria-labelledby="titulo-ronda" id="cartao-ronda" hidden>
@@ -258,6 +282,8 @@
       <div class="opcoes">
         <label><input type="checkbox" data-tipo="movimento">
           <span>Movimento<small id="av-desc-mov">no máximo 1 aviso a cada 30 min</small></span></label>
+        <label><input type="checkbox" data-tipo="pessoa">
+          <span>Pessoa na sala<small>útil quando a casa deveria estar vazia; no máximo 1 a cada 30 min</small></span></label>
         <label><input type="checkbox" data-tipo="sem_movimento">
           <span>Muito tempo sem movimento<small id="av-desc-sem">4 h parado, só das 7h às 22h</small></span></label>
         <label><input type="checkbox" data-tipo="problemas">
@@ -356,22 +382,26 @@
     const mudanca = `${String(g.movimento_agora).replace(".", ",")}% da imagem mudando`;
     const detectorParado = g.erros && g.erros.detector;
     const ia = g.ia;
-    const cachorroAgora = ia && ia.cachorro_agora ? " · 🐶 cachorro!" : "";
+    const cachorroAgora = (ia && ia.cachorro_agora ? " · 🐶 cachorro!" : "") + (ia && ia.pessoa_agora ? " · 🧑 pessoa!" : "");
     t("grav-agora", !g.ativo ? "pausada" : detectorParado ? "detector com problema (veja abaixo)"
       : g.gravando_agora ? `movimento! gravando…${cachorroAgora} (${mudanca})` : `tudo calmo (${mudanca})`);
     let hoje = `${g.videos_hoje} vídeo${g.videos_hoje === 1 ? "" : "s"}`;
     if (ia) {
       hoje += ` · ${ia.videos_com_cachorro_hoje} com cachorro`;
+      if (ia.videos_com_pessoa_hoje) hoje += ` · ${ia.videos_com_pessoa_hoje} com pessoa`;
       if (ia.descartados_hoje) hoje += ` · ${ia.descartados_hoje} descartados`;
     }
     t("grav-hoje", hoje);
-    ["grav-cachorro", "grav-cachorro-rotulo"].forEach(id => document.getElementById(id).hidden = !ia);
-    if (ia) t("grav-cachorro", ia.ultimo_cachorro ? `hoje às ${ia.ultimo_cachorro}` : "ainda não");
+    ["grav-cachorro", "grav-cachorro-rotulo", "grav-pessoa", "grav-pessoa-rotulo"].forEach(id => document.getElementById(id).hidden = !ia);
+    if (ia) {
+      t("grav-cachorro", ia.ultimo_cachorro ? `às ${ia.ultimo_cachorro}` : "ainda não");
+      t("grav-pessoa", ia.ultima_pessoa ? `às ${ia.ultima_pessoa}` : "ainda não");
+    }
     document.getElementById("grav-ia-opcoes").hidden = !ia;
     document.getElementById("grav-ia-desligada").hidden = !!ia;
     if (ia && !soCachorroEditando) document.getElementById("grav-so-cachorro").checked = !ia.enviar_sem_cachorro;
     const uv = g.ultimo_video;
-    t("grav-ultimo", uv ? `${uv.cachorro ? "🐶 " : ""}${uv.hora} · ${uv.mb} MB${uv.enviado ? " · no Drive ✓" : ""}` : "nenhum ainda");
+    t("grav-ultimo", uv ? `${uv.cachorro ? "🐶 " : ""}${uv.pessoa ? "🧑 " : ""}${uv.hora} · ${uv.mb} MB${uv.enviado ? " · no Drive ✓" : ""}` : "nenhum ainda");
     const fila = g.fila_envio ? ` (${g.fila_envio} na fila)` : "";
     t("grav-drive", (g.drive === "ok" ? "conectado ✓" : g.drive) + fila);
     t("grav-total", g.total_drive ? `${g.total_drive.videos} arquivo${g.total_drive.videos === 1 ? "" : "s"} · ${g.total_drive.gb} GB` : "—");
@@ -487,6 +517,29 @@
     }
   });
 
+  const sChave = document.getElementById("seguir-chave");
+  function mostrarSeguir(sg) {
+    const cartao = document.getElementById("cartao-seguir");
+    if (!sg) { cartao.hidden = true; return; }
+    cartao.hidden = false;
+    sChave.setAttribute("aria-pressed", String(sg.ativo));
+    sChave.textContent = sg.ativo ? "Acompanhar ligado" : "Acompanhar desligado";
+    document.querySelectorAll("[data-alvo]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.alvo === sg.alvo)));
+    document.getElementById("seguir-agora").textContent = sg.situacao;
+    const u = sg.ultimo_giro;
+    document.getElementById("seguir-ultimo").textContent = u ? `${u.hora} · ${u.alvo} · ${u.passos} passo${u.passos > 1 ? "s" : ""} ${u.direcao}` : "nenhum ainda";
+    document.getElementById("seguir-min").textContent = sg.minutos_para_voltar;
+  }
+  async function enviarSeguir(corpo) {
+    try {
+      const r = await fetch("/api/seguir", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(corpo) });
+      const d = await r.json();
+      if (!d.erro) mostrarSeguir(d);
+    } catch (e) { /* o próximo estado corrige a tela */ }
+  }
+  sChave.addEventListener("click", () => enviarSeguir({ ativo: sChave.getAttribute("aria-pressed") !== "true" }));
+  document.querySelectorAll("[data-alvo]").forEach(b => b.addEventListener("click", () => enviarSeguir({ alvo: b.dataset.alvo })));
+
   let filtroVideos = "todos", videoAtual = null, ultimaListaVideos = "";
   function rotuloDia(dia) {
     const d = new Date(dia + "T12:00:00"), hoje = new Date(), ontem = new Date(Date.now() - 864e5);
@@ -495,7 +548,12 @@
     if (mesmo(d, ontem)) return "Ontem";
     return d.toLocaleDateString("pt-BR", { weekday: "long", day: "numeric", month: "long" });
   }
-  function icone(i) { return i.tipo === "foto" ? "📷" : i.cachorro ? "🐶" : "👀"; }
+  function icone(i) { return i.tipo === "foto" ? "📷" : (i.cachorro ? "🐶" : "") + (i.pessoa ? "🧑" : "") || "👀"; }
+  function descricao(i) {
+    if (i.tipo === "foto") return "foto da ronda";
+    if (i.cachorro && i.pessoa) return "cachorro e pessoa";
+    return i.cachorro ? "cachorro" : i.pessoa ? "pessoa" : "movimento";
+  }
   function abrirVideo(i) {
     videoAtual = i.nome;
     const area = document.getElementById("player-video");
@@ -505,7 +563,7 @@
       ? `<img src="${url}" alt="Foto da ronda às ${i.hora}">`
       : `<video src="${url}" controls autoplay playsinline preload="metadata"></video>`;
     const legenda = document.createElement("p");
-    legenda.textContent = `${rotuloDia(i.dia)} às ${i.hora} · ${i.tipo === "foto" ? "foto da ronda" : i.cachorro ? "com cachorro" : "movimento"}`;
+    legenda.textContent = `${rotuloDia(i.dia)} às ${i.hora} · ${descricao(i)}`;
     area.appendChild(legenda);
     document.querySelectorAll(".lista-videos button").forEach(b => b.setAttribute("aria-current", String(b.dataset.nome === videoAtual)));
     area.scrollIntoView({ behavior: "smooth", block: "nearest" });
@@ -515,7 +573,7 @@
     try { dados = await (await fetch("/api/videos", { cache: "no-store" })).json(); } catch (e) { return; }
     const cartao = document.getElementById("cartao-videos");
     cartao.hidden = false;
-    const itens = dados.itens.filter(i => filtroVideos === "todos" || i.cachorro);
+    const itens = dados.itens.filter(i => filtroVideos === "todos" || i[filtroVideos]);
     const chave = filtroVideos + JSON.stringify(itens.map(i => i.nome));
     if (chave === ultimaListaVideos) return;   // nada mudou: não mexe na lista (nem no vídeo tocando)
     ultimaListaVideos = chave;
@@ -523,7 +581,7 @@
     lista.innerHTML = "";
     const vazio = document.getElementById("videos-vazio");
     vazio.hidden = itens.length > 0;
-    vazio.textContent = filtroVideos === "cachorro" ? "Nenhum vídeo com cachorro guardado no celular."
+    vazio.textContent = filtroVideos !== "todos" ? `Nenhum vídeo com ${filtroVideos} guardado no celular.`
       : `Nenhum vídeo ainda. Os vídeos dos últimos ${dados.dias} dias ficam aqui; os mais antigos, no Google Drive.`;
     let diaAtual = null, ul = null;
     for (const i of itens) {
@@ -535,7 +593,7 @@
       }
       const li = document.createElement("li"), b = document.createElement("button");
       b.type = "button"; b.dataset.nome = i.nome; b.setAttribute("aria-current", String(i.nome === videoAtual));
-      const desc = i.tipo === "foto" ? "foto da ronda" : i.cachorro ? "cachorro" : "movimento";
+      const desc = descricao(i);
       b.innerHTML = `<span>${icone(i)} ${i.hora} · ${desc}</span><span class="mb">${i.mb} MB</span>`;
       b.addEventListener("click", () => abrirVideo(i));
       li.appendChild(b); ul.appendChild(li);
@@ -560,6 +618,7 @@
       mostrarGravacao(e.gravacao);
       mostrarAvisos(e.avisos);
       mostrarRonda(e.ronda);
+      mostrarSeguir(e.seguir);
       document.getElementById("aviso-atualizacao").hidden = !e.atualizacao_pendente;
       return true;
     } catch (err) {

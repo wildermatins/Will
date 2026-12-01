@@ -313,3 +313,22 @@ nos **⋯** do S20 FE escolha **Share…** e mande o convite. A pessoa instala o
 conta dela, aceita e abre `http://IP-TAILSCALE-DO-S20FE:8080`. Ela vê o painel inteiro
 (imagem, motor, vídeos e ajustes), mas não vê os outros aparelhos da sua rede. Em casa, no
 mesmo Wi-Fi, também funciona pelo IP local do S20 FE.
+
+## Pessoas e acompanhar (Parte B)
+
+A IA também reconhece **pessoas**. Os vídeos ganham `_cachorro`, `_pessoa` ou
+`_cachorro_pessoa`, o painel mostra quando cada um foi visto e o quadro de vídeos tem
+filtros 🐶 e 🧑. Nos avisos há o tipo **Pessoa na sala**, desligado de início.
+
+O quadro **Acompanhar** liga e desliga a câmera seguindo **cachorros, pessoas ou ambos**
+(cachorro tem prioridade). Quando a IA vê o alvo fora do centro, a câmera gira até 4 passos
+na direção dele, espera a imagem nova e confere de novo. Ela segue em saltos, nunca sai do
+trecho da ronda e volta ao ponto padrão quando ninguém aparece por 5 minutos. Quando você
+usa as setas do painel, ela pausa por 2 minutos.
+
+Ajustes em `config.json`, seção `"seguir"`:
+- `"passos_por_largura"`: quantos passos andam uma largura de imagem; o padrão é 1/4 do giro;
+- `"zona_morta"`;
+- `"seguir_vertical"`;
+- `"inverter_horizontal"`;
+- `"minutos_para_voltar"`.

@@ -35,6 +35,7 @@ from controle_motor import Motor
 import ia
 from gravador import Gravador
 from ronda import Ronda
+from seguir import Seguidor
 from teste_camera import descobrir_ip_local, rtsp_describe, testar_onvif
 
 AQUI = os.path.dirname(os.path.abspath(__file__))
@@ -194,6 +195,7 @@ class Estado:
     gravador = None
     avisos = None
     ronda = None
+    seguidor = None
     cfg = None
     trava_config = threading.Lock()
     painel_html = b""
@@ -222,6 +224,8 @@ def salvar_secao(nome, valor):
 
 
 def mover_em_segundo_plano(dx, dy, quantidade):
+    if Estado.seguidor:
+        Estado.seguidor.pausar_por_mexida_manual()  # não briga com quem está mexendo na câmera
     try:
         if Estado.ronda and dx:
             Estado.ronda.registrar_movimento(dx * quantidade)
@@ -319,6 +323,7 @@ class Painel(BaseHTTPRequestHandler):
                 "gravacao": Estado.gravador.estado() if Estado.gravador else None,
                 "avisos": Estado.avisos.estado() if Estado.avisos else None,
                 "ronda": Estado.ronda.estado() if Estado.ronda else None,
+                "seguir": Estado.seguidor.estado() if Estado.seguidor else None,
                 "atualizacao_pendente": atualizacao_pendente(),
             })
         else:
@@ -343,6 +348,16 @@ class Painel(BaseHTTPRequestHandler):
             except (ValueError, TypeError):
                 return self._json(400, {"erro": "pedido inválido"})
             return self._json(200, Estado.avisos.configurar(pedido))
+        if caminho == "/api/seguir":
+            if Estado.seguidor is None:
+                return self._json(503, {"erro": "acompanhar indisponível (precisa do motor, da gravação e da IA)"})
+            try:
+                pedido = self._ler_json()
+                if not isinstance(pedido, dict):
+                    raise TypeError
+            except (ValueError, TypeError):
+                return self._json(400, {"erro": "pedido inválido"})
+            return self._json(200, Estado.seguidor.configurar(pedido))
         if caminho == "/api/ronda":
             if Estado.ronda is None:
                 return self._json(503, {"erro": "ronda indisponível (precisa do motor e da gravação)"})
@@ -439,7 +454,7 @@ def main():
                 if modelo:
                     try:
                         detector = ia.DetectorIA(modelo, limiar=cfg_ia["limiar"])
-                        print("  [IA] reconhecimento de cachorros ligado.")
+                        print("  [IA] reconhecimento de cachorros e pessoas ligado.")
                     except Exception as e:
                         print(f"  [IA] não consegui carregar o modelo: {e}")
             else:
@@ -471,6 +486,13 @@ def main():
             Estado.ronda = Ronda(cfg.get("ronda"), Estado.motor, Estado.gravador, Estado.trava_motor,
                                  lambda c: salvar_secao("ronda", c), log=registrar())
             Estado.ronda.iniciar()
+            if Estado.gravador.ia:
+                Estado.seguidor = Seguidor(cfg.get("seguir"), Estado.motor, Estado.gravador, Estado.ronda,
+                                           Estado.trava_motor, lambda c: salvar_secao("seguir", c),
+                                           log=registrar())
+                Estado.seguidor.iniciar()
+                print(f"Acompanhar: {'ligado' if Estado.seguidor.cfg['ativo'] else 'desligado'} "
+                      f"(alvo: {Estado.seguidor.cfg['alvo']}).")
             situacao = "calibrada" if Estado.ronda.calibrada() else "será calibrada na primeira vez"
             print(f"Ronda ligada ({situacao}); a primeira em {Estado.ronda.cfg['minutos_ate_a_primeira']} min.")
     else:

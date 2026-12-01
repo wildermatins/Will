@@ -15,7 +15,14 @@ MODELO_URL = "https://github.com/Megvii-BaseDetection/YOLOX/releases/download/0.
 MODELO_SHA256 = "c789161ed43c8269fcd4e67c67eeeb4e80c622da2eb296a20bc6007bd18a0b7d"
 MODELO_ARQUIVO = "yolox_nano.onnx"
 TAMANHO = 416
-CLASSES = {15: "gato", 16: "cachorro"}  # índices do COCO (gato entra porque cachorro pequeno às vezes vira "gato")
+CLASSES = {0: "pessoa", 15: "gato", 16: "cachorro"}  # índices do COCO
+CACHORRO = {"cachorro", "gato"}  # gato entra porque cachorro pequeno às vezes vira "gato"
+PESSOA = {"pessoa"}
+
+
+def separar(achados):
+    """Divide os achados em (cachorros, pessoas)."""
+    return ([a for a in achados if a[0] in CACHORRO], [a for a in achados if a[0] in PESSOA])
 
 
 def dependencias_ok():
@@ -57,12 +64,13 @@ def preparar_modelo(pasta, log=print):
 
 
 class DetectorIA:
-    def __init__(self, caminho_modelo, limiar=0.35, threads=2):
+    def __init__(self, caminho_modelo, limiar=0.35, threads=2, limiar_pessoa=0.45):
         import numpy as np
         import onnxruntime as ort
 
         self.np = np
         self.limiar = limiar
+        self.limiar_pessoa = limiar_pessoa  # um pouco mais exigente: evita casaco no sofá virar pessoa
         opcoes = ort.SessionOptions()
         opcoes.intra_op_num_threads = threads
         opcoes.log_severity_level = 3
@@ -100,7 +108,7 @@ class DetectorIA:
         achados = []
         for indice, nome in CLASSES.items():
             notas = saida[:, 4] * saida[:, 5 + indice]
-            manter = notas >= self.limiar
+            manter = notas >= (self.limiar_pessoa if nome in PESSOA else self.limiar)
             for i in self._nms(caixas[manter], notas[manter]):
                 caixa = caixas[manter][i]
                 achados.append((nome, float(notas[manter][i]), tuple(int(v) for v in caixa)))

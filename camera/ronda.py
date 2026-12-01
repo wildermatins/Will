@@ -21,7 +21,7 @@ nada se mexeu nos últimos minutos (se elas estão aparecendo, não precisa proc
 import threading
 import time
 
-from gravador import diferenca
+from gravador import diferenca, separar
 
 PADRAO = {
     "ativa": True,
@@ -333,9 +333,9 @@ class Ronda:
         inicio_parada = time.time()
         _, rgb = self._quadro_depois(self._fim_movimento + c["segundos_imagem"])
         if rgb is not None and self.gravador.ia:
-            achados = self.gravador.analisar_agora(rgb)
-            if achados and (melhor is None or achados[0][1] > melhor[0]):
-                melhor = (achados[0][1], rgb, numero)
+            cachorros, _ = separar(self.gravador.analisar_agora(rgb))  # a foto da ronda é das cachorrinhas
+            if cachorros and (melhor is None or cachorros[0][1] > melhor[0]):
+                melhor = (cachorros[0][1], rgb, numero)
         time.sleep(max(0, c["segundos_por_parada"] - (time.time() - inicio_parada)))
         return melhor
 

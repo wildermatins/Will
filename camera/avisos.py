@@ -29,8 +29,9 @@ PADRAO = {
     "hora_inicio": 7,
     "hora_fim": 22,
     "problemas": True,
+    "pessoa": False,                # pessoa na sala (útil quando a casa deveria estar vazia)
 }
-TIPOS = ("movimento", "sem_movimento", "problemas")
+TIPOS = ("movimento", "pessoa", "sem_movimento", "problemas")
 GUARDAR = ("ativo", "topico") + TIPOS  # o resto segue o PADRAO (para melhorias futuras valerem)
 MINUTOS_PARA_PROBLEMA = 10
 
@@ -50,7 +51,7 @@ class Avisos:
         self.gravador = None
         self.trava = threading.Lock()
         self.inicio = time.time()
-        self.ultimo_aviso_movimento = 0.0
+        self.ultimo_aviso = {}          # tipo -> hora do último aviso (limite de 1 a cada N minutos)
         self.avisou_sem_movimento = False
         self.problema_desde = {}
         self.problemas_avisados = set()
@@ -96,17 +97,23 @@ class Avisos:
     def iniciar(self):
         threading.Thread(target=self._laco, daemon=True).start()
 
-    def movimento_detectado(self, quando, cachorro=False):
-        """Chamado pelo gravador quando começa um movimento (com a IA: quando vê um cachorro)."""
+    def movimento_detectado(self, quando, tipo="movimento"):
+        """Chamado pelo gravador: tipo "movimento" (sem IA), "cachorro" ou "pessoa" (com a IA)."""
+        if tipo is True:  # compatibilidade com a versão anterior
+            tipo = "cachorro"
         c = self.cfg
-        if not (c["ativo"] and c["movimento"]):
+        chave = "pessoa" if tipo == "pessoa" else "movimento"
+        if not (c["ativo"] and c[chave]):
             return
         with self.trava:
-            if time.time() - self.ultimo_aviso_movimento < c["minutos_entre_avisos"] * 60:
+            if time.time() - self.ultimo_aviso.get(chave, 0) < c["minutos_entre_avisos"] * 60:
                 return
-            self.ultimo_aviso_movimento = time.time()
+            self.ultimo_aviso[chave] = time.time()
         hora = time.strftime("%H:%M", time.localtime(quando))
-        if cachorro:
+        if tipo == "pessoa":
+            self._enviar("Pessoa na sala", f"Vista às {hora}. Toque para ver ao vivo.",
+                         prioridade=4, tags=["bust_in_silhouette"])
+        elif tipo == "cachorro":
             self._enviar("Cachorrinha apareceu", f"Vista às {hora}. Toque para ver ao vivo.",
                          prioridade=3, tags=["dog"])
         else:

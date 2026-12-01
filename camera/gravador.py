@@ -22,6 +22,12 @@ import subprocess
 import threading
 import time
 
+try:
+    from ia import separar
+except ImportError:  # a IA é opcional
+    def separar(achados):
+        return list(achados), []
+
 LARGURA, ALTURA = 160, 90
 TAM_QUADRO = LARGURA * ALTURA
 FORMATO_PEDACO = "%Y%m%d-%H%M%S"
@@ -45,7 +51,7 @@ PADRAO = {
     "limite_local_mb": 2000,        # se o Drive ficar fora do ar, não lotar o celular
     "dias_no_celular": 3,           # cópia dos vídeos no S20 FE, para assistir pelo painel
     "limite_celular_mb": 5000,
-    "enviar_sem_cachorro": True,    # com a IA: False = só vai para o Drive vídeo com cachorro
+    "enviar_sem_cachorro": True,    # com a IA: False = só vai para o Drive vídeo com cachorro ou pessoa
     "segundos_entre_ia": 1.0,       # com a IA: uma análise por segundo durante o movimento
 }
 
@@ -105,6 +111,9 @@ class Gravador:
         self.ultima_ia = 0.0
         self.ultimo_cachorro = None     # hora em que a IA viu cachorro pela última vez
         self.ultima_deteccao = None
+        self.ultima_pessoa = None       # hora em que a IA viu pessoa pela última vez
+        self.ultimas_deteccoes = (0.0, [], (LARGURA_IA, ALTURA_IA))  # (hora, achados, tamanho) p/ acompanhar
+        self.videos_pessoa_hoje = collections.Counter()
         self.videos_cachorro_hoje = collections.Counter()
         self.descartados_hoje = collections.Counter()
         self.quadro_pequeno = None      # último quadro 160x90 cinza (bytes) e a hora dele
@@ -166,10 +175,13 @@ class Gravador:
         hoje = datetime.date.today().isoformat()
         ia = None
         if self.ia:
-            ia = {"ultimo_cachorro": (time.strftime("%H:%M", time.localtime(self.ultimo_cachorro))
-                                      if self.ultimo_cachorro else None),
+            hora = lambda t: time.strftime("%H:%M", time.localtime(t)) if t else None  # noqa: E731
+            ia = {"ultimo_cachorro": hora(self.ultimo_cachorro),
+                  "ultima_pessoa": hora(self.ultima_pessoa),
                   "cachorro_agora": bool(self.evento and self.evento.get("cachorro")),
+                  "pessoa_agora": bool(self.evento and self.evento.get("pessoa")),
                   "videos_com_cachorro_hoje": self.videos_cachorro_hoje[hoje],
+                  "videos_com_pessoa_hoje": self.videos_pessoa_hoje[hoje],
                   "descartados_hoje": self.descartados_hoje[hoje],
                   "enviar_sem_cachorro": bool(self.cfg["enviar_sem_cachorro"])}
         return {
@@ -287,11 +299,17 @@ class Gravador:
             pass  # a IA ainda está analisando o quadro anterior
 
     def analisar_agora(self, rgb):
-        """Análise avulsa (usada pela ronda). Devolve a lista de achados da IA."""
+        """Pergunta à IA o que há na imagem. Devolve a lista de achados [(nome, confiança, caixa)]."""
         achados = self.ia.detectar(rgb) if self.ia else []
+        agora = time.time()
+        cachorros, pessoas = separar(achados)
+        if cachorros:
+            self.ultimo_cachorro = agora
+        if pessoas:
+            self.ultima_pessoa = agora
         if achados:
-            self.ultimo_cachorro = time.time()
             self.ultima_deteccao = achados[0]
+        self.ultimas_deteccoes = (agora, achados, (rgb.shape[1], rgb.shape[0]))
         return achados
 
     def _laco_ia(self):
@@ -308,19 +326,19 @@ class Gravador:
             self.erros.pop("ia", None)
             if not achados:
                 continue
-            primeira = False
+            novos = []
             with self.trava:
                 ev = self.evento
                 if ev and ev["inicio"] == id_evento:
-                    if not ev.get("cachorro"):
-                        ev["cachorro"] = True
-                        primeira = True
+                    for tipo, lista in zip(("cachorro", "pessoa"), separar(achados)):
+                        if lista and not ev.get(tipo):
+                            ev[tipo] = True
+                            novos.append((tipo, lista[0]))
                     ev["confianca"] = max(ev.get("confianca", 0), achados[0][1])
-            if primeira:
-                nome, conf, _ = achados[0]
+            for tipo, (nome, conf, _) in novos:
                 self.log(f"A IA viu {nome} ({conf * 100:.0f}%)")
                 if self.ao_movimento:
-                    threading.Thread(target=self.ao_movimento, args=(id_evento, True), daemon=True).start()
+                    threading.Thread(target=self.ao_movimento, args=(id_evento, tipo), daemon=True).start()
 
     def salvar_foto(self, rgb, nome):
         """Guarda uma foto (ex.: cachorro achado na ronda) e coloca na fila do Drive."""
@@ -353,6 +371,8 @@ class Gravador:
             if movimento:
                 self.ultimo_movimento = agora
 
+            if self.evento is not None and agora < self.ignorar_ate:
+                self.evento["ultimo"] = agora  # a câmera está girando atrás de alguém: não encerra o vídeo
             if self.evento is None:
                 if self.seguidos >= c["quadros_para_confirmar"]:
                     inicio = agora - self.seguidos / c["quadros_por_segundo"]
@@ -368,7 +388,7 @@ class Gravador:
                 if parado or longo:
                     self._fechar_evento(agora)
         if novo_evento is not None and self.ao_movimento and not self.ia:
-            threading.Thread(target=self.ao_movimento, args=(novo_evento, False), daemon=True).start()
+            threading.Thread(target=self.ao_movimento, args=(novo_evento, "movimento"), daemon=True).start()
 
     def _fechar_evento(self, agora):
         c = self.cfg
@@ -377,8 +397,8 @@ class Gravador:
             return
         inicio = ev["inicio"] - c["segundos_antes"]
         fim = min(ev["ultimo"] + c["segundos_depois"], ev["inicio"] + c["duracao_maxima"])
-        cachorro = bool(ev.get("cachorro")) if self.ia else None
-        self.pendentes.append((inicio, max(fim, ev["inicio"] + 1), ev["inicio"], cachorro))
+        marcas = {t for t in ("cachorro", "pessoa") if ev.get(t)} if self.ia else None
+        self.pendentes.append((inicio, max(fim, ev["inicio"] + 1), ev["inicio"], marcas))
 
     # ------------------------------------------------------------------ montagem
 
@@ -415,17 +435,22 @@ class Gravador:
                 self._limpar_memoria(agora)
                 self._limpar_arquivo(agora)
 
-    def _montar(self, inicio, fim, inicio_movimento, cachorro=None):
+    def _montar(self, inicio, fim, inicio_movimento, marcas=None):
+        """marcas: None (sem IA) ou o conjunto do que a IA viu: {"cachorro", "pessoa"}."""
         hoje = datetime.date.today().isoformat()
-        if cachorro is False and not self.cfg["enviar_sem_cachorro"]:
+        if marcas is not None and not marcas and not self.cfg["enviar_sem_cachorro"]:
             self.descartados_hoje[hoje] += 1
-            self.log("Movimento sem cachorro: vídeo descartado (opção 'só com cachorro')")
+            self.log("Movimento sem cachorro nem pessoa: vídeo descartado (opção do painel)")
             return
         escolhidos = [arq for arq, ini, f in self._pedacos_fechados() if ini < fim and f > inicio]
         if not escolhidos:
             self.log("[montagem] não havia vídeo gravado para esse movimento")
             return
-        sufixo = {True: "_cachorro", False: "_movimento"}.get(cachorro, "")
+        if marcas is None:
+            sufixo = ""
+        else:
+            sufixo = "".join(f"_{t}" for t in ("cachorro", "pessoa") if t in marcas) or "_movimento"
+        cachorro = None if marcas is None else "cachorro" in marcas
         nome = time.strftime("%Y-%m-%d_%Hh%Mm%Ss", time.localtime(inicio_movimento)) + sufixo + ".mp4"
         destino = os.path.join(self.pasta_videos, nome)
         lista = os.path.join(self.pasta_memoria, "lista.txt")
@@ -443,10 +468,13 @@ class Gravador:
         self._arquivar(destino)
         tamanho = os.path.getsize(destino) / 1e6
         self.ultimo_video = {"nome": nome, "hora": time.strftime("%H:%M", time.localtime(inicio_movimento)),
-                             "mb": round(tamanho, 1), "enviado": False, "cachorro": cachorro}
+                             "mb": round(tamanho, 1), "enviado": False, "cachorro": cachorro,
+                             "pessoa": None if marcas is None else "pessoa" in marcas}
         self.videos_hoje[hoje] += 1
         if cachorro:
             self.videos_cachorro_hoje[hoje] += 1
+        if marcas and "pessoa" in marcas:
+            self.videos_pessoa_hoje[hoje] += 1
         self.log(f"Vídeo pronto: {nome} ({tamanho:.1f} MB)")
         self.fila_envio.put(destino)
 
@@ -493,7 +521,8 @@ class Gravador:
                 "dia": time.strftime("%Y-%m-%d", quando),
                 "hora": time.strftime("%H:%M", quando),
                 "tipo": "foto" if nome.endswith(".jpg") else "video",
-                "cachorro": True if "cachorro" in nome else (False if "_movimento" in nome else None),
+                "cachorro": True if "cachorro" in nome else (False if ("_movimento" in nome or "_pessoa" in nome) else None),
+                "pessoa": "_pessoa" in nome,
                 "ronda": "_ronda" in nome,
                 "mb": round(os.path.getsize(arq) / 1e6, 1),
             })
