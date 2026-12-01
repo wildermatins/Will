@@ -49,6 +49,7 @@ class Avisos:
         self.link_painel = link_painel
         self.log = log
         self.gravador = None
+        self.bateria = None
         self.trava = threading.Lock()
         self.inicio = time.time()
         self.ultimo_aviso = {}          # tipo -> hora do último aviso (limite de 1 a cada N minutos)
@@ -156,20 +157,24 @@ class Avisos:
             atuais["camera"] = "A central não está recebendo imagem da câmera."
         if estado.get("drive") not in ("ok", "verificando"):
             atuais["drive"] = f"Os vídeos não estão indo para o Google Drive ({estado.get('drive')})."
+        if self.bateria:
+            atuais.update(self.bateria.problemas())
         for chave in list(self.problema_desde):
             if chave not in atuais:
                 del self.problema_desde[chave]
                 if chave in self.problemas_avisados:
                     self.problemas_avisados.discard(chave)
                     if c["ativo"] and c["problemas"]:
-                        self._enviar("Problema resolvido", "A central voltou a funcionar normalmente.",
-                                     prioridade=2, tags=["white_check_mark"])
+                        texto = ("O S20 FE voltou a carregar normalmente." if chave.startswith(("bateria", "sem_carregar"))
+                                 else "A central voltou a funcionar normalmente.")
+                        self._enviar("Problema resolvido", texto, prioridade=2, tags=["white_check_mark"])
         for chave, texto in atuais.items():
             desde = self.problema_desde.setdefault(chave, agora)
             if (agora - desde >= MINUTOS_PARA_PROBLEMA * 60 and chave not in self.problemas_avisados
                     and c["ativo"] and c["problemas"]):
                 self.problemas_avisados.add(chave)
-                self._enviar("Problema na central", texto, prioridade=4, tags=["rotating_light"])
+                titulo = "Bateria da central" if chave.startswith(("bateria", "sem_carregar")) else "Problema na central"
+                self._enviar(titulo, texto, prioridade=4, tags=["rotating_light"])
 
     # ------------------------------------------------------------------ envio
 

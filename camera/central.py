@@ -31,6 +31,7 @@ import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from avisos import Avisos
+from bateria import Bateria
 from controle_motor import Motor
 import ia
 from gravador import Gravador
@@ -196,6 +197,7 @@ class Estado:
     avisos = None
     ronda = None
     seguidor = None
+    bateria = None
     cfg = None
     trava_config = threading.Lock()
     painel_html = b""
@@ -204,6 +206,15 @@ class Estado:
     ip_central = None
     ip_tailscale = None
     ip_camera = None
+
+
+def central_ja_rodando():
+    """Outra central já está usando a porta do painel? (ex.: iniciada pelo Termux:Boot)"""
+    try:
+        with socket.create_connection(("127.0.0.1", PORTA_PAINEL), timeout=1):
+            return True
+    except OSError:
+        return False
 
 
 def assinatura_dos_arquivos():
@@ -324,6 +335,7 @@ class Painel(BaseHTTPRequestHandler):
                 "avisos": Estado.avisos.estado() if Estado.avisos else None,
                 "ronda": Estado.ronda.estado() if Estado.ronda else None,
                 "seguir": Estado.seguidor.estado() if Estado.seguidor else None,
+                "bateria": Estado.bateria.estado() if Estado.bateria else None,
                 "atualizacao_pendente": atualizacao_pendente(),
             })
         else:
@@ -422,9 +434,18 @@ def main():
     args = parser.parse_args()
 
     print("Central da câmera das cachorrinhas")
+    ja_rodando = central_ja_rodando()
+    if ja_rodando and not args.reconfigurar:
+        print(f"\nA central já está rodando (talvez iniciada sozinha quando o celular ligou).\n"
+              f"Painel: http://localhost:{PORTA_PAINEL}   Registro: tail -f ~/central.log\n"
+              "Para reiniciar: pkill -f central.py  e depois  python central.py")
+        return 3
     cfg = carregar_config(args.reconfigurar)
     if not cfg:
         return 1
+    if ja_rodando:
+        print("Configuração salva. Reinicie a central para usar: pkill -f central.py  e depois  python central.py")
+        return 0
     Estado.ip_central = descobrir_ip_local()
     Estado.ip_tailscale = descobrir_ip_tailscale()
     Estado.ip_camera = cfg["ip"]
@@ -432,6 +453,10 @@ def main():
     Estado.versao_arquivos = assinatura_dos_arquivos()
     with open(os.path.join(AQUI, "painel.html"), "rb") as f:
         Estado.painel_html = f.read()
+    Estado.bateria = Bateria(log=registrar("[bateria] "))
+    Estado.bateria.iniciar()
+    if Estado.bateria.motivo:
+        print(f"Bateria: {Estado.bateria.motivo}")
 
     mediamtx = None
     if not args.sem_video:
@@ -473,6 +498,7 @@ def main():
                                link_painel=f"http://{ip_link}:{PORTA_PAINEL}" if ip_link else None,
                                log=registrar())
         Estado.avisos.gravador = Estado.gravador
+        Estado.avisos.bateria = Estado.bateria
         Estado.gravador.ao_movimento = Estado.avisos.movimento_detectado
         Estado.avisos.iniciar()
 

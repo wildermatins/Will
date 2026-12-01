@@ -332,3 +332,28 @@ Ajustes em `config.json`, seção `"seguir"`:
 - `"seguir_vertical"`;
 - `"inverter_horizontal"`;
 - `"minutos_para_voltar"`.
+
+## Bateria do S20 FE e ligar sozinha
+
+**Bateria no painel e avisos.** Instale o app **Termux:API** pela F-Droid (da mesma origem
+do Termux) e rode `pkg install -y termux-api`. O painel passa a mostrar a bateria no topo
+(🔋 72% ⚡). Com os avisos e a opção "Problemas na central" ligados, chega um aviso quando o
+celular fica 10 minutos **sem carregar**, quando a bateria passa de 25% para baixo ou quando
+a bateria passa de 45 °C.
+
+**Dicas para celular ligado 24 h:** ative **Proteger bateria** (carga até 85%), desligue o
+**carregamento sem fio rápido** (esquenta menos e a Samsung não pausa a carga), tire a capinha
+e deixe o celular ventilado. Se a base de indução "dorme" depois de encher, ligue-a numa tomada
+inteligente para poder desligar e religar de longe.
+
+**Ligar a central quando o celular liga.** Instale o app **Termux:Boot** pela F-Droid, abra-o
+uma vez e rode:
+
+```sh
+mkdir -p ~/.termux/boot
+cp ~/Will/camera/iniciar_no_boot.sh ~/.termux/boot/
+chmod +x ~/.termux/boot/iniciar_no_boot.sh
+```
+
+O que ela escreve vai para `~/central.log` (`tail -f ~/central.log` para acompanhar). Se
+você tentar abrir a central de novo com ela já rodando, ela avisa em vez de abrir outra.
