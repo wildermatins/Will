@@ -25,7 +25,10 @@ Comandos (digite e aperte Enter):
   a [seg]       gira para a ESQUERDA
   w [seg]       inclina para CIMA
   s [seg]       inclina para BAIXO
-  v <0.1 a 1>   muda a velocidade (agora: {vel})
+  cd [seg]      gira CONTÍNUO para a direita, com um só comando (ex.: cd 3)
+  ca [seg]      gira CONTÍNUO para a esquerda
+  v <número>    muda a velocidade (agora: {vel}; o padrão ONVIF vai até 1)
+  info          mostra as velocidades que a câmera aceita
   salvar <nome> salva a posição atual (ex.: salvar caminha)
   ir <nome>     volta para uma posição salva
   pontos        lista as posições salvas na câmera
@@ -97,6 +100,24 @@ class Motor:
     def comecar_continuo(self, dx, dy, limite=10):
         """Começa a girar sem parar (até 'limite' segundos ou até parar())."""
         return self._chamar(self._comando(dx, dy, limite=limite)) is not None
+
+    def info(self):
+        """Faixas de velocidade e tipos de movimento que a câmera diz aceitar (ONVIF GetNodes)."""
+        raiz = self._chamar("<tptz:GetNodes/>")
+        if raiz is None:
+            return ["A câmera não respondeu ao pedido de informações do motor."]
+        linhas = []
+        for el in raiz.iter():
+            nome = el.tag.rsplit("}", 1)[-1]
+            if nome.endswith(("Space", "Speed")) and len(el):
+                uri = (texto_de(el, "URI") or "").rsplit("/", 1)[-1]
+                faixas = []
+                for eixo in ("XRange", "YRange"):
+                    faixa = achar_todos(el, eixo)
+                    if faixa:
+                        faixas.append(f"{eixo[0]}: {texto_de(faixa[0], 'Min')} a {texto_de(faixa[0], 'Max')}")
+                linhas.append(f"{nome}: {uri} {' | '.join(faixas)}".strip())
+        return linhas or ["A câmera respondeu, mas sem faixas de velocidade."]
 
     def parar(self):
         self._chamar(f"<tptz:Stop><tptz:ProfileToken>{self.perfil}</tptz:ProfileToken>"
@@ -170,12 +191,27 @@ def main():
                 print(f"  Movimento enviado ({aceitos} comando(s) em {time.time() - inicio:.1f}s).")
             else:
                 print("  A câmera recusou o movimento.")
+        elif cmd in ("cd", "ca"):
+            try:
+                segundos = float(resto.replace(",", ".")) if resto else 2.0
+            except ValueError:
+                print("  Use um número de segundos, ex.: cd 3")
+                continue
+            segundos = max(0.3, min(segundos, 20))
+            inicio = time.time()
+            ok = motor.continuo(1 if cmd == "cd" else -1, 0, segundos)
+            print(f"  Giro contínuo {'enviado' if ok else 'RECUSADO pela câmera'} ({time.time() - inicio:.1f}s)."
+                  " Compare com o app Yoosee: foi contínuo e rápido, ou aos trancos?")
         elif cmd == "v":
             try:
-                motor.velocidade = max(0.1, min(1.0, float(resto.replace(",", "."))))
-                print(f"  Velocidade: {motor.velocidade}")
+                motor.velocidade = max(0.05, min(100.0, float(resto.replace(",", "."))))
+                print(f"  Velocidade: {motor.velocidade}"
+                      + ("  (acima de 1: só funciona se o 'info' mostrar uma faixa maior)" if motor.velocidade > 1 else ""))
             except ValueError:
-                print("  Use um número entre 0.1 e 1, ex.: v 0.5")
+                print("  Use um número, ex.: v 0.5")
+        elif cmd == "info":
+            for linha in motor.info():
+                print(f"  {linha}")
         elif cmd == "pontos":
             lista = motor.pontos()
             if lista is None:
