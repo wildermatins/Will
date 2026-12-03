@@ -293,8 +293,10 @@ No painel, o quadro **Ronda** liga e desliga, faz uma ronda na hora e leva a câ
 ponto padrão. Em **Marcar o trecho e o ponto padrão**, com as setas do painel você marca o
 **início** e o **fim** da área que interessa (para a ronda não ficar olhando a parede) e o
 **ponto padrão**. A ronda vai direto ao início do trecho e só para e olha dentro dele.
-Uma vez por dia, às 4h, a câmera encosta na ponta mais próxima e volta ao ponto padrão,
-para a contagem de passos não acumular erro (também há o botão "Acertar contagem agora"). Ajustes em `config.json`, seção `"ronda"`:
+Uma vez por dia, às 4h, a câmera gira até a ponta e volta ao ponto padrão, para a contagem
+de passos não acumular erro (também há o botão "Acertar contagem agora"). Ela anda o giro
+inteiro até a ponta, então acerta mesmo se a câmera foi desligada da tomada ou girada pelo app
+Yoosee. Ajustes em `config.json`, seção `"ronda"`:
 `"intervalo_horas"`, `"hora_inicio"`, `"hora_fim"`, `"minutos_sem_movimento"`,
 `"passos_por_parada"`, `"segundos_por_parada"`.
 
@@ -396,3 +398,25 @@ Para desligar, use **Quadrados: Não** no painel; a escolha fica salva no navega
   continuar certa. Se o giro contínuo for bem mais rápido, "segurar a seta" passa a usá-lo.
   O resultado vale para o painel, a ronda e o Acompanhar. Faça o teste de dia, com a sala
   clara.
+
+## Reiniciar a câmera
+
+O quadro **Câmera** do painel mostra quanto o motor demora para responder cada comando
+(**Motor responde em**) e tem o botão **Reiniciar câmera**. Um reinício leva uns 5 minutos:
+
+1. a câmera vai ao ponto padrão e a central guarda uma imagem dela;
+2. a central mede o motor e pede o reinício pela rede (ONVIF);
+3. a imagem some por 1 a 2 minutos; ao ligar, a câmera gira sozinha para se calibrar;
+4. quando a imagem volta e para de mexer, a central compara com a imagem guardada. Se a câmera
+   voltou para o mesmo lugar, pronto. Se não, ela gira até a ponta (acerta a contagem), volta ao
+   ponto padrão e acerta a inclinação comparando as duas imagens;
+5. no fim aparece quanto o motor demorava **antes** e quanto demora **depois**.
+
+Durante o reinício as setas, a ronda e o Acompanhar esperam, e o giro da câmera não vira vídeo.
+Se a câmera não aceitar o pedido pela rede, o painel avisa: tire-a da tomada por 10 segundos,
+ligue de novo, espere 2 minutos e use **Acertar contagem agora** (no quadro Ronda).
+
+**Reiniciar sozinha às 3h:** Nunca (padrão), Todo dia ou Domingo. Fica antes do acerto das 4h e
+não reinicia enquanto está gravando um movimento. O registro mostra linhas `[câmera]` com os
+tempos de antes e depois de cada reinício. Ajustes em `config.json`, seção `"reinicio"`:
+`"hora"` e `"dia_semana"` (0 = segunda … 6 = domingo).

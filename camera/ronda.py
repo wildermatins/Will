@@ -13,9 +13,12 @@ pedaço e volta ao ponto padrão. Se a IA vir cachorro, manda para o Drive uma f
 da ronda).
 
 Acerto da contagem: como a posição é contada em passos, uma vez por dia (de madrugada, sem
-ninguém olhando) a câmera encosta na ponta mais próxima e volta ao ponto padrão, para a
-contagem não ir acumulando erro. Só acontece no horário escolhido, com a gravação ligada e quando
-nada se mexeu nos últimos minutos (se elas estão aparecendo, não precisa procurar).
+ninguém olhando) a câmera encosta numa ponta e volta ao ponto padrão, para a contagem não ir
+acumulando erro. Ela anda o giro inteiro até a ponta: assim acerta mesmo se a posição contada
+estiver bem errada (a câmera reiniciou, faltou luz, alguém girou pelo app Yoosee...).
+
+Depois de um reinício da câmera (reinicio.py), reencontrar_posicao() faz esse acerto e ainda
+corrige a inclinação, comparando a imagem com a de antes do reinício.
 """
 
 import threading
@@ -46,6 +49,10 @@ PADRAO = {
     "motor_em_rajada": False,   # o teste de velocidade liga se a câmera aceitar comandos sobrepostos
 }
 LIMIAR_PARADO = 0.06  # menos de 6% da imagem mudou depois de mandar andar = câmera parada
+LIMIAR_MESMO_LUGAR = 0.08  # depois de reiniciar: menos de 8% diferente da imagem de antes = mesmo lugar
+OCUPADA = {"calibrando": "a câmera está calibrando", "ronda": "a câmera está fazendo a ronda",
+           "indo": "a câmera está indo para o ponto padrão", "testando": "a câmera está testando a velocidade",
+           "reiniciando": "a câmera está reiniciando"}
 
 # O que a ronda guarda no config.json: só o que você marcou/mediu. O resto segue o PADRAO do
 # programa, para as melhorias novas valerem sem precisar apagar nada.
@@ -147,9 +154,7 @@ class Ronda:
         """acao: agora, calibrar, ir_padrao, ponto_padrao, marcar_inicio, marcar_fim ou
         limpar_trecho. Devolve (ok, mensagem)."""
         if self.fazendo:
-            return False, {"calibrando": "a câmera está calibrando", "ronda": "a câmera está fazendo a ronda",
-                           "indo": "a câmera está indo para o ponto padrão",
-                           "testando": "a câmera está testando a velocidade"}.get(self.fazendo, "a câmera está ocupada")
+            return False, OCUPADA.get(self.fazendo, "a câmera está ocupada")
         marcas = {"ponto_padrao": ("ponto_padrao", "ponto padrão"),
                   "marcar_inicio": ("trecho_inicio", "início do trecho"),
                   "marcar_fim": ("trecho_fim", "fim do trecho")}
@@ -178,7 +183,7 @@ class Ronda:
                 return True, "indo para o ponto padrão"
             threading.Thread(target=self._executar, kwargs={"calibrar": False, "so_acertar": True},
                              daemon=True).start()
-            return True, "acertando a contagem (vai até a ponta mais próxima e volta)"
+            return True, "acertando a contagem (gira até a ponta e volta; 1 a 3 minutos)"
         if acao == "velocidade":
             if not self.calibrada():
                 return False, "faça a primeira ronda (calibração) antes"
@@ -267,15 +272,18 @@ class Ronda:
             try:
                 self.fazendo = "indo"
                 if so_acertar:
-                    self.mensagem = "acertando a contagem de passos"
+                    self.mensagem = "acertando a contagem de passos (gira até a ponta e volta)"
                     self.log("[ronda] acertando a contagem de passos")
-                    self._encostar_na_ponta()
+                    self._encostar_na_ponta(completo=True)
                 self._ir_para(self.cfg["ponto_padrao"])
                 self._desfazer_inclinacao()
                 self.mensagem = ("contagem acertada; câmera no ponto padrão" if so_acertar
                                  else "câmera no ponto padrão")
+                if so_acertar:
+                    self.log(f"[ronda] {self.mensagem}{self._texto_resposta()}")
             except Exception as e:
                 self.mensagem = f"erro: {e}"
+                self.log(f"[ronda] erro: {e}")
             finally:
                 self.fazendo = None
                 self.trava_motor.release()
@@ -298,6 +306,12 @@ class Ronda:
             self.fazendo = None
             self.proxima = time.time() + self.cfg["intervalo_horas"] * 3600
             self.trava_motor.release()
+
+    def _texto_resposta(self):
+        resposta = self.motor.resposta_recente() if hasattr(self.motor, "resposta_recente") else None
+        if resposta is None:
+            return ""
+        return f" (o motor está respondendo em {resposta:.2f} s)".replace(".", ",")
 
     def _mover(self, dx, passos):
         if passos <= 0:
@@ -327,6 +341,48 @@ class Ronda:
             if melhor is None or erro < melhor:
                 melhor, melhor_lag = erro, lag
         return melhor_lag
+
+    @staticmethod
+    def deslocamento_vertical(antes, depois, largura=160, altura=90, max_lag=50, minimo=40):
+        """Quantas linhas (de 90) a imagem SUBIU entre dois quadros pequenos e quão parecidas as duas
+        ficam com esse ajuste (correlação de -1 a 1). Positivo = a câmera está apontando mais para
+        baixo do que antes. Compara o brilho médio de cada linha, sem ligar para a claridade geral."""
+        def perfil(q):
+            return [sum(q[y * largura:(y + 1) * largura]) / largura for y in range(altura)]
+
+        def correlacao(a, b):
+            n = len(a)
+            ma, mb = sum(a) / n, sum(b) / n
+            va = sum((x - ma) ** 2 for x in a)
+            vb = sum((y - mb) ** 2 for y in b)
+            if va < 1e-6 or vb < 1e-6:
+                return 0.0
+            return sum((x - ma) * (y - mb) for x, y in zip(a, b)) / (va * vb) ** 0.5
+
+        pa, pb = perfil(antes), perfil(depois)
+        melhor, melhor_lag = -2.0, 0
+        for lag in range(-max_lag, max_lag + 1):
+            ys = range(max(0, lag), min(altura, altura + lag))
+            if len(ys) < minimo:
+                continue
+            r = correlacao([pa[y] for y in ys], [pb[y - lag] for y in ys])
+            if r > melhor + 1e-9 or (abs(r - melhor) <= 1e-9 and abs(lag) < abs(melhor_lag)):
+                melhor, melhor_lag = r, lag
+        return melhor_lag, melhor
+
+    @staticmethod
+    def diferenca_deslocada(antes, depois, dx=0, dy=0, largura=160, altura=90, limite=25):
+        """Como diferenca(), mas comparando 'antes' com 'depois' deslocado (dx colunas para a esquerda,
+        dy linhas para cima), só na parte que aparece nas duas."""
+        mudou = conta = 0
+        for y in range(max(0, dy), min(altura, altura + dy)):
+            la, lb = y * largura, (y - dy) * largura
+            for x in range(max(0, dx), min(largura, largura + dx)):
+                d = antes[la + x] - depois[lb + x - dx]
+                conta += 1
+                if d > limite or d < -limite:
+                    mudou += 1
+        return mudou / max(1, conta)
 
     def _medir(self, funcao_movimento):
         """Executa um movimento e devolve (quanto a imagem andou, segundos que levou)."""
@@ -477,18 +533,153 @@ class Ronda:
             self._mover(-1, atual - alvo)
         self.posicao = alvo
 
-    def _encostar_na_ponta(self):
-        """Encosta na ponta mais próxima (sem parar para olhar) e acerta a contagem."""
+    def _encostar_na_ponta(self, completo=False):
+        """Encosta numa ponta (sem parar para olhar) e acerta a contagem.
+        completo=True: a posição contada pode estar bem errada (a câmera reiniciou, faltou luz...),
+        então anda o giro inteiro na direção da ponta mais perto do ponto padrão. Ao chegar na ponta a
+        câmera só para, e os comandos que sobram não fazem nada."""
         c = self.cfg
         total = c["total_passos"]
-        atual = self.posicao if self.posicao is not None else c["ponto_padrao"]
         folga = 2 * c["passos_calibracao"]
+        if completo:
+            padrao = c["ponto_padrao"]
+            if padrao <= total - padrao:
+                self._mover(-1, total + folga)
+                self.posicao = 0
+            else:
+                self._mover(+1, total + folga)
+                self.posicao = total
+            return
+        atual = self.posicao if self.posicao is not None else c["ponto_padrao"]
         if atual <= total - atual:
             self._mover(-1, atual + folga)
             self.posicao = 0
         else:
             self._mover(+1, total - atual + folga)
             self.posicao = total
+
+    # ------------------------------------------------------------------ depois de reiniciar
+
+    def quadro_parado(self):
+        """Imagem pequena (cinza) de depois que a câmera parou de mexer."""
+        return self._quadro_depois(self._fim_movimento + self.cfg["segundos_imagem"])[0]
+
+    def reencontrar_posicao(self, referencia=None):
+        """Depois de a câmera reiniciar (quem chama já segura a trava do motor). Ao ligar, ela gira
+        sozinha para se calibrar e pode parar em outro lugar. Se a imagem é a mesma de antes, nada a
+        fazer; senão encosta na ponta (acerta a contagem), volta ao ponto padrão e acerta a
+        inclinação comparando com a imagem de antes. Devolve um texto curto do que fez."""
+        c = self.cfg
+        if not self.calibrada():
+            return "a ronda ainda não foi calibrada; a posição não foi conferida"
+        if referencia is not None:
+            agora = self._quadro_depois(time.time())[0]
+            dif = diferenca(referencia, agora)
+            lado = self.deslocamento_horizontal(referencia, agora)
+            linhas, parecido = self.deslocamento_vertical(referencia, agora)
+            self.log(f"[ronda] depois de reiniciar, a imagem está {dif * 100:.0f}% diferente da de antes "
+                     f"(parece deslocada {lado} pontos para o lado e {linhas} para cima/baixo; "
+                     f"semelhança {parecido:.2f})")
+            if dif < LIMIAR_MESMO_LUGAR:
+                self.posicao, self.inclinacao = c["ponto_padrao"], 0
+                self._dia_do_acerto = time.strftime("%Y-%m-%d")
+                return "a câmera voltou sozinha para o mesmo lugar"
+        self.inclinacao = 0  # a de agora não se sabe; quem acerta é a comparação das imagens
+        self._encostar_na_ponta(completo=True)
+        self._ir_para(c["ponto_padrao"])
+        self._dia_do_acerto = time.strftime("%Y-%m-%d")  # o acerto das 4h já foi feito
+        if referencia is None:
+            return "contagem acertada (sem imagem de antes para conferir a inclinação)"
+        return "contagem acertada; " + self._alinhar_inclinacao(referencia)
+
+    def _inclinar(self, dy, passos):
+        spp = self.cfg["segundos_por_passo"]
+        self.gravador.ignorar_movimento(passos * spp + self.cfg["segundos_imagem"] + 2)
+        self.motor.passos(0, dy, passos, intervalo=spp)
+        self._fim_movimento = time.time()
+        self.gravador.ignorar_movimento(self.cfg["segundos_imagem"] + 2)
+
+    def _comparavel(self, referencia, atual, linhas, parecido):
+        """Dá para confiar na comparação das alturas? (as duas imagens mostram a mesma coisa)"""
+        antes = diferenca(referencia, atual)
+        if antes < LIMIAR_MESMO_LUGAR:
+            return True
+        return parecido >= 0.8 and self.diferenca_deslocada(referencia, atual, 0, linhas) <= 0.6 * antes
+
+    def _alinhar_inclinacao(self, referencia):
+        """Acerta a inclinação comparando com a imagem de antes. Se as duas não têm nada em comum
+        (a câmera voltou olhando bem mais para cima ou para baixo), desce até o fim e sobe aos poucos
+        até achar a imagem de antes."""
+        situacao, texto = self._ajustar_inclinacao(referencia)
+        if situacao != "sem_comparacao":
+            return texto
+        self.log("[ronda] a imagem não se parece com a de antes: procurando a altura "
+                 "(inclina até o fim e volta aos poucos)")
+        self._inclinar(-1, 40)          # vai até um dos limites (o que sobrar, a câmera ignora)
+        anterior, parados = self.quadro_parado(), 0
+        for _ in range(20):
+            self._inclinar(+1, 3)
+            atual = self.quadro_parado()
+            linhas, parecido = self.deslocamento_vertical(referencia, atual)
+            if self._comparavel(referencia, atual, linhas, parecido):
+                situacao, texto = self._ajustar_inclinacao(referencia)
+                if situacao != "sem_comparacao":
+                    return texto
+                break
+            if diferenca(anterior, atual) < LIMIAR_PARADO:
+                parados += 1
+                if parados >= 2:        # a imagem parou de mudar: chegou no outro limite
+                    break
+            else:
+                parados = 0
+            anterior = atual
+        texto = "não achei a inclinação de antes pela imagem (acerte com as setas ▲▼)"
+        self.log(f"[ronda] {texto}")
+        return texto
+
+    def _ajustar_inclinacao(self, referencia, tentativas=8, max_passos=40):
+        """Inclina até a altura da imagem bater com a de antes. Aprende pelo caminho quantos pontos
+        da imagem cada passo anda e se 'para cima' é mesmo para cima. Para se não der para comparar
+        com segurança (luz muito diferente, alguém na frente...).
+        Devolve (situação, texto): situação = "ok", "quase" ou "sem_comparacao"."""
+        sentido, px_por_passo, andou, sem_efeito = 1, 7.0, 0, 0
+        atual = self.quadro_parado()
+        linhas, parecido = self.deslocamento_vertical(referencia, atual)
+        for _ in range(tentativas):
+            antes = diferenca(referencia, atual)
+            if abs(linhas) <= 2 or antes < LIMIAR_MESMO_LUGAR:
+                texto = "inclinação certa" if not andou else f"inclinação acertada ({andou} passos)"
+                self.log(f"[ronda] {texto} (diferença para a imagem de antes: {antes * 100:.0f}%)")
+                return "ok", texto
+            if not self._comparavel(referencia, atual, linhas, parecido):
+                texto = "não deu para conferir a inclinação pela imagem (confira com as setas)"
+                self.log(f"[ronda] {texto}: semelhança {parecido:.2f}, diferença {antes * 100:.0f}%")
+                return ("sem_comparacao" if not andou else "quase"), texto
+            if andou >= max_passos:
+                break
+            passos = max(1, min(6, round(abs(linhas) / px_por_passo), max_passos - andou))
+            dy = (1 if linhas > 0 else -1) * sentido   # a imagem subiu = a câmera olha mais baixo: sobe
+            self._inclinar(dy, passos)
+            andou += passos
+            atual = self.quadro_parado()
+            novo, parecido = self.deslocamento_vertical(referencia, atual)
+            self.log(f"[ronda] inclinação: {passos} passo(s) {'para cima' if dy > 0 else 'para baixo'}; "
+                     f"faltavam {linhas} linhas, agora {novo}")
+            if abs(novo) < abs(linhas) - 1:
+                px_por_passo = min(20.0, max(2.0, (abs(linhas) - abs(novo)) / passos))
+                sem_efeito = 0
+            elif abs(novo) > abs(linhas) + 1:
+                sentido = -sentido  # foi para o lado errado: na próxima vai para o outro
+                sem_efeito = 0
+            else:
+                sem_efeito += 1     # não mudou: chegou no limite da inclinação?
+                if sem_efeito >= 2:
+                    linhas = novo
+                    break
+            linhas = novo
+        texto = f"inclinação quase certa (faltam {linhas} linhas da imagem)"
+        self.log(f"[ronda] {texto}")
+        return "quase", texto
 
     def _olhar(self, numero, melhor):
         """Espera a imagem da parada e pergunta à IA. Devolve a melhor visão até agora."""

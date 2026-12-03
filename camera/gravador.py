@@ -120,6 +120,7 @@ class Gravador:
         self.descartados_hoje = collections.Counter()
         self.quadro_pequeno = None      # último quadro 160x90 cinza (bytes) e a hora dele
         self.quadro_hora = 0.0
+        self.pressa_ate = 0.0           # a câmera acabou de voltar: reconecta o vídeo sem esperar muito
         self.quadro_rgb = None          # último quadro colorido 640x360 (só com a IA)
         self.erros = {}                 # parte -> última mensagem de erro
         self.ultimo_video = None
@@ -240,7 +241,21 @@ class Gravador:
             if not self.rodando:
                 break
             espera = 5 if duracao > 60 else min(espera * 2, 60)
-            time.sleep(espera)
+            inicio = time.time()
+            while self.rodando and time.time() - inicio < espera:
+                if time.time() < self.pressa_ate and time.time() - inicio >= 3:
+                    espera = 5  # a câmera voltou: tenta de novo já, e o intervalo volta ao começo
+                    break
+                time.sleep(0.5)
+
+    def tentar_de_novo_logo(self, segundos=180):
+        """A câmera acabou de voltar (ex.: reiniciou): reconecta o vídeo sem esperar o intervalo, que
+        cresce até 1 minuto quando ela fica fora do ar. Se a imagem está parada, recomeça o ffmpeg."""
+        self.pressa_ate = time.time() + segundos
+        if time.time() - self.quadro_hora > 10:
+            for p in list(self.processos):
+                if p.poll() is None:
+                    p.terminate()
 
     def _laco_memoria(self):
         c = self.cfg

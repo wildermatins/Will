@@ -12,6 +12,8 @@ Uso:
 """
 
 import argparse
+import collections
+import statistics
 import threading
 import getpass
 import math
@@ -48,9 +50,37 @@ class Motor:
         self.perfil = _escapar_xml(perfil or "")
         self.velocidade = 1.0
         self.rajada = False   # True: manda os comandos sem esperar a resposta do anterior
+        self.tempos = collections.deque(maxlen=40)  # quanto a câmera demorou nos últimos comandos
 
     def _chamar(self, corpo):
-        return self.cam.chamar(corpo, self.url)
+        inicio = time.time()
+        resposta = self.cam.chamar(corpo, self.url)
+        if resposta is not None:
+            self.tempos.append(time.time() - inicio)
+        return resposta
+
+    def resposta_recente(self):
+        """Tempo típico (mediana) que a câmera levou para responder os últimos comandos do motor."""
+        tempos = list(self.tempos)
+        return statistics.median(tempos) if tempos else None
+
+    def esquecer_tempos(self):
+        self.tempos.clear()
+
+    def responde(self):
+        """A câmera está ligada e aceitando a senha? (pergunta a hora, que não mexe em nada)"""
+        return self.cam.chamar("<tds:GetSystemDateAndTime/>") is not None
+
+    def reiniciar_camera(self):
+        """Pede à câmera para reiniciar (ONVIF SystemReboot). Devolve True se ela respondeu que sim.
+        Algumas câmeras desligam antes de responder: quem chama deve conferir se ela caiu mesmo."""
+        return self.cam.chamar("<tds:SystemReboot/>") is not None
+
+    def trocar_conexao(self, cam, url_ptz, perfil):
+        """Depois de a câmera reiniciar: usa a conexão ONVIF nova sem trocar o objeto Motor."""
+        self.cam = cam
+        self.url = url_ptz
+        self.perfil = _escapar_xml(perfil or "")
 
     def _comando(self, dx, dy, limite):
         x, y = dx * self.velocidade, dy * self.velocidade

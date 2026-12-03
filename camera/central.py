@@ -4,6 +4,7 @@ Central da câmera das cachorrinhas (roda no S20 FE, pelo Termux).
 
 - Mostra a imagem ao vivo no navegador, sem propaganda (via MediaMTX + WebRTC).
 - Controla o motor da câmera com setas (ONVIF PTZ).
+- Reinicia a câmera pelo painel (e, se você ligar, sozinha de madrugada).
 
 Uso:
     pkg install -y mediamtx
@@ -35,6 +36,7 @@ from bateria import Bateria
 from controle_motor import Motor
 import ia
 from gravador import Gravador
+from reinicio import Reinicio
 from ronda import Ronda
 from seguir import Seguidor
 from teste_camera import descobrir_ip_local, rtsp_describe, testar_onvif
@@ -202,6 +204,7 @@ class Estado:
     ronda = None
     seguidor = None
     bateria = None
+    reinicio = None
     cfg = None
     trava_config = threading.Lock()
     painel_html = b""
@@ -420,6 +423,7 @@ class Painel(BaseHTTPRequestHandler):
                 "ronda": Estado.ronda.estado() if Estado.ronda else None,
                 "seguir": Estado.seguidor.estado() if Estado.seguidor else None,
                 "bateria": Estado.bateria.estado() if Estado.bateria else None,
+                "reinicio": Estado.reinicio.estado() if Estado.reinicio else None,
                 "atualizacao_pendente": atualizacao_pendente(),
             })
         else:
@@ -488,6 +492,19 @@ class Painel(BaseHTTPRequestHandler):
                 ok, mensagem = Estado.ronda.pedir(str(pedido["acao"]))
                 return self._json(200 if ok else 409, dict(Estado.ronda.estado(), resposta=mensagem))
             return self._json(200, Estado.ronda.configurar(pedido))
+        if caminho == "/api/reinicio":
+            if Estado.reinicio is None:
+                return self._json(503, {"erro": "motor não conectado"})
+            try:
+                pedido = self._ler_json()
+                if not isinstance(pedido, dict):
+                    raise TypeError
+            except (ValueError, TypeError):
+                return self._json(400, {"erro": "pedido inválido"})
+            if "acao" in pedido:
+                ok, mensagem = Estado.reinicio.pedir(str(pedido["acao"]))
+                return self._json(200 if ok else 409, dict(Estado.reinicio.estado(), resposta=mensagem))
+            return self._json(200, Estado.reinicio.configurar(pedido))
         if caminho == "/api/gravacao":
             if Estado.gravador is None:
                 return self._json(503, {"erro": "gravação desligada"})
@@ -515,8 +532,8 @@ class Painel(BaseHTTPRequestHandler):
         if not Estado.trava_motor.acquire(blocking=False):
             if Estado.ronda and Estado.ronda.fazendo:
                 ocupada = {"calibrando": "calibrando", "ronda": "fazendo a ronda",
-                           "indo": "indo para o ponto padrão",
-                           "testando": "testando a velocidade"}.get(Estado.ronda.fazendo, "ocupada")
+                           "indo": "indo para o ponto padrão", "testando": "testando a velocidade",
+                           "reiniciando": "reiniciando"}.get(Estado.ronda.fazendo, "ocupada")
                 return self._json(409, {"erro": f"a câmera está {ocupada}; espere terminar"})
             return self._json(409, {"erro": "a câmera ainda está se mexendo"})
         threading.Thread(target=mover_em_segundo_plano, args=(dx, dy, quantidade), daemon=True).start()
@@ -628,6 +645,21 @@ def main():
                       f"(alvo: {Estado.seguidor.cfg['alvo']}).")
             situacao = "calibrada" if Estado.ronda.calibrada() else "será calibrada na primeira vez"
             print(f"Ronda ligada ({situacao}); a primeira em {Estado.ronda.cfg['minutos_ate_a_primeira']} min.")
+
+        def reconectar_motor():
+            novo = testar_onvif(cfg["ip"], [554, 5000], [], cfg["usuario"], [(cfg["senha"], "digitada")],
+                                permitir_senha=True)
+            if novo.get("_cam") is None or not novo["ptz"]:
+                return False
+            Estado.motor.trocar_conexao(novo["_cam"], novo["url_ptz"], novo["perfil_ptz"])
+            return True
+
+        Estado.reinicio = Reinicio(cfg.get("reinicio"), Estado.motor, Estado.ronda, Estado.gravador,
+                                   Estado.trava_motor, lambda c: salvar_secao("reinicio", c),
+                                   reconectar=reconectar_motor, log=registrar())
+        Estado.reinicio.iniciar()
+        auto = Estado.reinicio.estado()["proximo"]
+        print(f"Reinício automático da câmera: {auto or 'desligado'}.")
     else:
         print("Não consegui conectar ao motor; o painel vai mostrar só a imagem.")
 

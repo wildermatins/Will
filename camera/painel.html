@@ -140,6 +140,7 @@
     border: 1px solid var(--borda); background: var(--botao); color: var(--texto); font: inherit; font-size: .9rem;
     padding: 8px 14px; border-radius: 10px; cursor: pointer;
   }
+  .botao-sec:disabled { opacity: .5; cursor: not-allowed; }
   #av-status { font-size: .85rem; color: var(--suave); }
   details.ajuda { margin-top: 12px; font-size: .9rem; }
   details.ajuda summary { cursor: pointer; color: var(--destaque); }
@@ -299,10 +300,36 @@
         <button type="button" class="botao-sec" data-ronda="velocidade">Testar velocidade do motor</button>
       </div>
       <p style="margin:8px 0 0;color:var(--suave)">A ronda vai direto ao início do trecho e só para e olha
-        dentro dele. Uma vez por dia, às 4h, a câmera encosta na ponta mais próxima e volta, para a contagem de
-        passos não acumular erro. Se os pontos parecerem deslocados, use "Acertar contagem agora".</p>
+        dentro dele. Uma vez por dia, às 4h, a câmera gira até a ponta e volta, para a contagem de passos não
+        acumular erro. Se os pontos parecerem deslocados (ou se a câmera foi desligada da tomada), use "Acertar
+        contagem agora".</p>
     </details>
     <p id="ronda-msg" class="dica" role="status" style="margin:10px 0 0"></p>
+  </section>
+
+  <section class="cartao" aria-labelledby="titulo-cam" id="cartao-cam" hidden>
+    <div class="cabeca">
+      <h2 id="titulo-cam">Câmera</h2>
+      <button type="button" class="botao-sec" id="cam-reiniciar">Reiniciar câmera</button>
+    </div>
+    <dl class="dados">
+      <dt>Agora</dt><dd id="cam-agora">—</dd>
+      <dt>Motor responde em</dt><dd id="cam-resposta">—</dd>
+      <dt>Último reinício</dt><dd id="cam-ultimo">—</dd>
+    </dl>
+    <div style="margin:12px 0 0">
+      <span class="rotulo">Reiniciar sozinha às 3h</span>
+      <div class="grupo" role="group" aria-label="Reiniciar a câmera sozinha de madrugada">
+        <button type="button" data-auto="nunca" aria-pressed="true">Nunca</button>
+        <button type="button" data-auto="diario" aria-pressed="false">Todo dia</button>
+        <button type="button" data-auto="semanal" aria-pressed="false">Domingo</button>
+      </div>
+    </div>
+    <p class="dica" style="margin:10px 0 0">Reiniciar leva uns 5 minutos: a imagem some, a câmera gira sozinha
+      para se calibrar e depois a central a leva de volta ao ponto padrão (encosta na ponta, volta e acerta a
+      inclinação comparando com a imagem de antes). No fim aparece quanto o motor demorava para responder antes
+      e depois.</p>
+    <p id="cam-msg" class="dica" role="status" style="margin:10px 0 0"></p>
   </section>
 
   <section class="cartao" aria-labelledby="titulo-av" id="cartao-av" hidden>
@@ -485,7 +512,8 @@
     rChave.textContent = r.ativa ? "Ronda ligada" : "Ronda desligada";
     const t = (id, v) => document.getElementById(id).textContent = v;
     t("ronda-agora", r.fazendo === "calibrando" ? "calibrando… (alguns minutos)" : r.fazendo === "ronda" ? "fazendo a ronda…"
-      : r.fazendo === "indo" ? "movendo…" : r.fazendo === "testando" ? "testando a velocidade…" : r.posicao !== null && r.posicao === r.ponto_padrao ? "no ponto padrão" : "parada");
+      : r.fazendo === "indo" ? "movendo…" : r.fazendo === "testando" ? "testando a velocidade…"
+      : r.fazendo === "reiniciando" ? "a câmera está reiniciando…" : r.posicao !== null && r.posicao === r.ponto_padrao ? "no ponto padrão" : "parada");
     t("ronda-proxima", r.ativa ? `${r.proxima} · a cada ${r.intervalo_horas} h, das ${r.horario[0]}h às ${r.horario[1]}h` : "desligada");
     if (r.calibrada) {
       t("ronda-trecho", r.trecho_marcado ? `passo ${r.trecho[0]} ao ${r.trecho[1]} (de 0 a ${r.total_passos})`
@@ -523,6 +551,43 @@
     if (b.dataset.ronda === "limpar_trecho" && !confirm("Apagar o trecho marcado? A ronda volta a percorrer o giro inteiro.")) return;
     enviarRonda({ acao: b.dataset.ronda });
   }));
+
+  const ETAPAS_REINICIO = { preparando: "indo ao ponto padrão…", desligando: "pedindo para reiniciar…",
+    voltando: "reiniciando (sem imagem por 1 a 2 min)…", esperando_imagem: "esperando a imagem e o giro dela…",
+    reencontrando: "reencontrando a posição…" };
+  const segundos = v => v == null ? "—" : `${v.toFixed(2).replace(".", ",")} s`;
+  let camMsgFixa = false;
+  function mostrarReinicio(c) {
+    const cartao = document.getElementById("cartao-cam");
+    if (!c) { cartao.hidden = true; return; }
+    cartao.hidden = false;
+    const t = (id, v) => document.getElementById(id).textContent = v;
+    t("cam-agora", c.fazendo ? ETAPAS_REINICIO[c.fazendo] || "reiniciando…" : "ligada");
+    t("cam-resposta", c.resposta_motor == null ? "ainda não medido" : segundos(c.resposta_motor));
+    const u = c.ultimo;
+    t("cam-ultimo", !u ? "nenhum ainda" : u.ok ? `${u.quando}: ${u.antes.toFixed(2).replace(".", ",")} → ${segundos(u.depois)}`
+      : `${u.quando} · não deu certo`);
+    document.querySelectorAll("[data-auto]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.auto === c.automatico)));
+    document.getElementById("cam-reiniciar").disabled = !!c.fazendo;
+    if (c.mensagem && !camMsgFixa) t("cam-msg", c.mensagem);
+  }
+  async function enviarReinicio(corpo) {
+    try {
+      const r = await fetch("/api/reinicio", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(corpo) });
+      const d = await r.json();
+      if (d.resposta) {
+        camMsgFixa = true; document.getElementById("cam-msg").textContent = d.resposta;
+        setTimeout(() => { camMsgFixa = false; }, 8000);
+      }
+      if (d.erro) document.getElementById("cam-msg").textContent = d.erro;
+      else mostrarReinicio(d);
+    } catch (e) { document.getElementById("cam-msg").textContent = "Sem resposta da central."; }
+  }
+  document.getElementById("cam-reiniciar").addEventListener("click", () => {
+    if (!confirm("Reiniciar a câmera? A imagem some por 1 a 2 minutos, ela gira sozinha para se calibrar e depois volta ao ponto padrão (uns 5 minutos no total).")) return;
+    enviarReinicio({ acao: "reiniciar" });
+  });
+  document.querySelectorAll("[data-auto]").forEach(b => b.addEventListener("click", () => enviarReinicio({ automatico: b.dataset.auto })));
 
   gChave.addEventListener("click", async () => {
     const ativo = gChave.getAttribute("aria-pressed") !== "true";
@@ -755,6 +820,7 @@
       mostrarGravacao(e.gravacao);
       mostrarAvisos(e.avisos);
       mostrarRonda(e.ronda);
+      mostrarReinicio(e.reinicio);
       mostrarSeguir(e.seguir);
       document.getElementById("aviso-atualizacao").hidden = !e.atualizacao_pendente;
       return true;

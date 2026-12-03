@@ -58,9 +58,17 @@ branch, então não há PR). Tudo fica na pasta `camera/`. O `README.md` explica
 - `ia.py`: YOLOX-Nano (Apache-2.0, ONNX Runtime) com pessoa, cachorro e gato. O modelo é
   conferido por SHA-256.
 - `ronda.py`: calibração pelas pontas (pela mudança da imagem), ronda a cada 3 h (8h–21h)
-  só no trecho marcado, acerto da contagem às 4h, volta ao ponto padrão após 3 min parada
-  (desfaz a inclinação; não volta se o Acompanhar estiver vendo o alvo), teste de
-  velocidade do motor.
+  só no trecho marcado, acerto da contagem às 4h (anda o giro inteiro até a ponta: acerta
+  mesmo com a posição bem errada), volta ao ponto padrão após 3 min parada (desfaz a
+  inclinação; não volta se o Acompanhar estiver vendo o alvo), teste de velocidade do motor.
+  `reencontrar_posicao()` depois de um reinício: se a imagem é a de antes, nada; senão acerta
+  a contagem e a inclinação (compara o brilho de cada linha com a imagem de antes, aprende o
+  sentido e o tamanho do passo; se não tiver nada em comum, inclina até o fim e sobe aos poucos).
+- `reinicio.py`: botão "Reiniciar câmera" (ONVIF SystemReboot) e reinício automático às 3h
+  (Nunca/Todo dia/Domingo; começa em Nunca). Espera cair, voltar (refaz a conexão ONVIF se
+  preciso), a imagem voltar e parar (giro de calibração da própria câmera) e chama
+  `reencontrar_posicao()`. Mede o motor antes e depois (`Motor.resposta_recente()`, mediana
+  dos últimos comandos) e guarda os 10 últimos em `config.json` → `"reinicio"`.
 - `seguir.py` (Acompanhar): gira em saltos atrás de cachorro ou pessoa, sem sair do
   trecho. Pausa 2 min quando alguém usa as setas.
 - `avisos.py`: ntfy (começa desligado). Tipos: movimento/cachorro, pessoa, sem movimento,
@@ -80,11 +88,14 @@ branch, então não há PR). Tudo fica na pasta `camera/`. O `README.md` explica
 
 ## Onde paramos / pendências
 
-1. **Reiniciar a câmera:** o usuário vai reiniciar para ver se o tempo de resposta do motor
-   (0,70 s) melhora. Depois: "Acertar contagem agora" (ou calibrar de novo) e rodar outra
-   vez o "Testar velocidade do motor". Se melhorar, fazer: botão "Reiniciar câmera" (ONVIF
-   SystemReboot), reencontrar a posição sozinho depois de um reinício (a câmera gira para
-   se calibrar ao ligar) e reinício automático semanal de madrugada.
+1. **Reiniciar a câmera (em teste):** o botão, o reencontrar a posição e o reinício
+   automático já estão feitos e testados só com câmera falsa. O usuário vai usar o botão
+   e mandar as linhas `[câmera]`/`[ronda]` e o que viu a câmera fazer ao ligar (onde parou,
+   se mudou a inclinação). A confirmar na câmera real: aceita SystemReboot pela rede? quanto
+   tempo fica fora? volta sozinha para o mesmo lugar? o acerto da inclinação pela imagem
+   funciona? o motor fica mais rápido (era 0,70 s)? Se ficar, escolher Todo dia ou Domingo
+   conforme o "Motor responde em" for subindo com os dias. Depois: "Testar velocidade do
+   motor" de novo.
 2. Feedback do Acompanhar na câmera real: direção certa? Passa do ponto? Ajustar
    `passos_por_largura` / `inverter_horizontal`.
 3. Confirmar Termux:API, Termux:Boot e as configurações de bateria.
