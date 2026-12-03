@@ -323,7 +323,7 @@ filtros 🐶 e 🧑. Nos avisos há o tipo **Pessoa na sala**, desligado de iní
 O quadro **Acompanhar** liga e desliga a câmera seguindo **cachorros, pessoas ou ambos**
 (cachorro tem prioridade). Quando a IA vê o alvo fora do centro, a câmera gira até 4 passos
 na direção dele, espera a imagem nova e confere de novo. Ela segue em saltos, nunca sai do
-trecho da ronda e volta ao ponto padrão quando ninguém aparece por 5 minutos. Quando você
+trecho da ronda e não volta ao ponto padrão enquanto estiver vendo o alvo. Quando você
 usa as setas do painel, ela pausa por 2 minutos.
 
 Ajustes em `config.json`, seção `"seguir"`:
@@ -369,3 +369,11 @@ os trechos que perdeu, rode:
 ```sh
 python teste_camera.py --ip 192.168.0.116 --servicos --sem-foto
 ```
+
+## Volta automática ao ponto padrão
+
+Se a câmera ficar **3 minutos parada fora do ponto padrão**, ela volta para ele e desfaz a
+inclinação. Vale para qualquer motivo: as setas do painel, o Acompanhar, etc. A exceção é
+quando o **Acompanhar** está ligado e viu o alvo nesses 3 minutos: aí ela fica, para não
+perder a cachorrinha. Ajuste em `config.json`, seção `"ronda"`: `"minutos_para_voltar"`
+(0 = nunca volta sozinha).

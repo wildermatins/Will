@@ -229,8 +229,8 @@
       <dt>Último giro</dt><dd id="seguir-ultimo">—</dd>
     </dl>
     <p class="dica" style="margin:10px 0 0">Quando a IA vê o alvo fora do centro, a câmera gira alguns passos e confere
-      de novo (segue em saltos). Cachorro tem prioridade; nunca sai do trecho da ronda; volta ao ponto padrão quando
-      ninguém aparece por <span id="seguir-min">5</span> min. Se você mexer nas setas, ela pausa por 2 min.</p>
+      de novo (segue em saltos). Cachorro tem prioridade e ela nunca sai do trecho da ronda. Enquanto estiver vendo
+      o alvo, a câmera não volta ao ponto padrão. Se você mexer nas setas, ela pausa por 2 min.</p>
   </section>
 
   <section class="cartao" aria-labelledby="titulo-ronda" id="cartao-ronda" hidden>
@@ -244,6 +244,7 @@
       <dt>Trecho da ronda</dt><dd id="ronda-trecho">—</dd>
       <dt>Ponto padrão</dt><dd id="ronda-padrao">—</dd>
       <dt>Câmera agora</dt><dd id="ronda-pos">—</dd>
+      <dt>Volta sozinha</dt><dd id="ronda-volta">—</dd>
     </dl>
     <div class="acoes" style="margin-top:12px">
       <button type="button" class="botao-sec" data-ronda="agora">Fazer ronda agora</button>
@@ -436,7 +437,8 @@
       t("ronda-trecho", r.trecho_marcado ? `passo ${r.trecho[0]} ao ${r.trecho[1]} (de 0 a ${r.total_passos})`
         : `giro inteiro (0 a ${r.total_passos} passos)`);
       t("ronda-padrao", `passo ${r.ponto_padrao}`);
-      t("ronda-pos", r.posicao === null ? "—" : `passo ${r.posicao}`);
+      t("ronda-pos", r.posicao === null ? "—" : `passo ${r.posicao}${r.inclinacao ? ` (inclinada ${r.inclinacao > 0 ? "↑" : "↓"}${Math.abs(r.inclinacao)})` : ""}`);
+      t("ronda-volta", r.minutos_para_voltar ? `ao ponto padrão após ${r.minutos_para_voltar} min parada` : "desligado");
     } else {
       t("ronda-trecho", "calibra sozinha na 1ª ronda");
       t("ronda-padrao", "—"); t("ronda-pos", "—");
@@ -529,7 +531,6 @@
     document.getElementById("seguir-agora").textContent = sg.situacao;
     const u = sg.ultimo_giro;
     document.getElementById("seguir-ultimo").textContent = u ? `${u.hora} · ${u.alvo} · ${u.passos} passo${u.passos > 1 ? "s" : ""} ${u.direcao}` : "nenhum ainda";
-    document.getElementById("seguir-min").textContent = sg.minutos_para_voltar;
   }
   async function enviarSeguir(corpo) {
     try {

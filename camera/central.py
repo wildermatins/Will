@@ -240,6 +240,8 @@ def mover_em_segundo_plano(dx, dy, quantidade):
     try:
         if Estado.ronda and dx:
             Estado.ronda.registrar_movimento(dx * quantidade)
+        if Estado.ronda and dy:
+            Estado.ronda.registrar_inclinacao(dy * quantidade)
         if Estado.gravador:
             # a imagem inteira muda quando a câmera gira: isso não é movimento das cachorrinhas
             Estado.gravador.ignorar_movimento(quantidade * SEGUNDOS_POR_PASSO + 4)
@@ -517,6 +519,7 @@ def main():
                                            Estado.trava_motor, lambda c: salvar_secao("seguir", c),
                                            log=registrar())
                 Estado.seguidor.iniciar()
+                Estado.ronda.alvo_visto_ha = Estado.seguidor.alvo_visto_ha
                 print(f"Acompanhar: {'ligado' if Estado.seguidor.cfg['ativo'] else 'desligado'} "
                       f"(alvo: {Estado.seguidor.cfg['alvo']}).")
             situacao = "calibrada" if Estado.ronda.calibrada() else "será calibrada na primeira vez"

@@ -4,8 +4,9 @@ Acompanhar: gira a câmera atrás das cachorrinhas (e/ou de pessoas) que a IA en
 Quando a IA vê o alvo fora do centro, a câmera gira alguns passos na direção dele, espera a
 imagem nova chegar e confere de novo (o motor anda em passos e a imagem chega com atraso,
 então ela segue "em saltos"). Cachorro tem prioridade sobre pessoa. Nunca sai do trecho da
-ronda. Se ninguém aparecer por alguns minutos, volta ao ponto padrão. Quando você mexe na
-câmera pelo painel, ela para de acompanhar por 2 minutos para não brigar com você.
+ronda. Quando você mexe na câmera pelo painel, ela para de acompanhar por 2 minutos para não
+brigar com você. A volta ao ponto padrão é feita pela ronda (câmera parada por 3 minutos),
+que não volta enquanto o Acompanhar estiver vendo o alvo.
 """
 
 import threading
@@ -26,7 +27,6 @@ PADRAO = {
     "passos_por_altura": None,       # None = 9/16 do horizontal
     "inverter_horizontal": False,
     "inverter_vertical": False,
-    "minutos_para_voltar": 5,
     "segundos_entre_conferidas": 20,  # fora do ponto padrão, pergunta à IA de tempos em tempos
     "minutos_pausa_manual": 2,
     "segundos_imagem": 3.0,
@@ -71,7 +71,13 @@ class Seguidor:
             situacao = "de olho"
         return {"ativo": self.cfg["ativo"], "alvo": self.cfg["alvo"], "situacao": situacao,
                 "mensagem": self.mensagem, "ultimo_giro": self.ultimo_giro,
-                "minutos_para_voltar": self.cfg["minutos_para_voltar"]}
+                "minutos_para_voltar": self.ronda.cfg["minutos_para_voltar"] if self.ronda else None}
+
+    def alvo_visto_ha(self):
+        """Segundos desde que o alvo foi visto (None se o Acompanhar está desligado)."""
+        if not self.cfg["ativo"] or not self.ultimo_alvo:
+            return None
+        return time.time() - self.ultimo_alvo
 
     def configurar(self, mudancas):
         if "ativo" in mudancas:
@@ -144,15 +150,6 @@ class Seguidor:
         if alvo:
             self.ultimo_alvo = max(self.ultimo_alvo, hora)
 
-        # Ninguém à vista por alguns minutos: volta ao ponto padrão.
-        if longe and agora - max(self.ultimo_alvo, self.fim_ultimo_giro) > c["minutos_para_voltar"] * 60:
-            ok, _ = r.pedir("ir_padrao")
-            if ok:
-                self.mensagem = "ninguém à vista: voltou ao ponto padrão"
-                self.log(f"[acompanhar] {self.mensagem}")
-            self.fim_ultimo_giro = agora
-            return
-
         # Só usa imagens novas, de depois que a câmera parou do último giro.
         if hora <= self.deteccao_usada or hora < self.fim_ultimo_giro + c["segundos_imagem"]:
             return
@@ -196,6 +193,8 @@ class Seguidor:
                     r.registrar_movimento(passos_h)
             if passos_v:
                 self.motor.passos(0, 1 if passos_v > 0 else -1, abs(passos_v), intervalo=spp)
+                if r is not None:
+                    r.registrar_inclinacao(passos_v)
             g.ignorar_movimento(c["segundos_imagem"] + 2)
             self.fim_ultimo_giro = time.time()
             seta = ("→" if passos_h > 0 else "←") * bool(passos_h) + ("↑" if passos_v > 0 else "↓") * bool(passos_v)

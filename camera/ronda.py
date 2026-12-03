@@ -40,6 +40,7 @@ PADRAO = {
     "trecho_fim": None,         # sem marcar = o giro inteiro
     "encostar_na_ponta": False,  # True = acertar a contagem antes de toda ronda (passa pela parede)
     "hora_acerto": 4,            # acerto diário da contagem (None = nunca)
+    "minutos_para_voltar": 3,    # parada fora do ponto padrão por esse tempo -> volta (0 = nunca)
     "segundos_imagem": 3.0,     # tempo para a imagem nova chegar depois de mexer
     "segundos_por_passo": 0.5,
 }
@@ -86,6 +87,9 @@ class Ronda:
         self.ultima = None
         self.proxima = time.time() + self.cfg["minutos_ate_a_primeira"] * 60
         self._fim_movimento = 0.0
+        self.inclinacao = 0              # passos para cima (+) ou para baixo (-) desde o ponto padrão
+        self.ultimo_movimento = time.time()
+        self.alvo_visto_ha = None        # (central) segundos desde que o Acompanhar viu o alvo, ou None
         self._dia_do_acerto = time.strftime("%Y-%m-%d")  # o primeiro acerto é na próxima madrugada
 
     # ------------------------------------------------------------------ painel
@@ -118,6 +122,8 @@ class Ronda:
             "total_passos": c["total_passos"],
             "ponto_padrao": c["ponto_padrao"],
             "posicao": self.posicao,
+            "inclinacao": self.inclinacao,
+            "minutos_para_voltar": c["minutos_para_voltar"],
         }
 
     def configurar(self, mudancas):
@@ -142,6 +148,8 @@ class Ronda:
                 return False, "faça a primeira ronda (calibração) antes de marcar posições"
             chave, nome = marcas[acao]
             self.cfg[chave] = self.posicao
+            if chave == "ponto_padrao":
+                self.inclinacao = 0  # a inclinação de agora passa a ser a do ponto padrão
             self._salvar()
             self.mensagem = f"{nome} marcado no passo {self.posicao}"
             self.log(f"[ronda] {self.mensagem}")
@@ -167,10 +175,16 @@ class Ronda:
         return True, "começando"
 
     def registrar_movimento(self, passos_horizontais):
-        """O painel girou a câmera: atualiza a posição estimada."""
+        """Alguém girou a câmera (painel ou Acompanhar): atualiza a posição estimada."""
+        self.ultimo_movimento = time.time()
         if self.posicao is None or not self.cfg["total_passos"]:
             return
         self.posicao = max(0, min(self.cfg["total_passos"], self.posicao + passos_horizontais))
+
+    def registrar_inclinacao(self, passos_verticais):
+        """Alguém inclinou a câmera: guarda quanto, para desfazer ao voltar ao ponto padrão."""
+        self.ultimo_movimento = time.time()
+        self.inclinacao += passos_verticais
 
     # ------------------------------------------------------------------ agenda
 
@@ -179,16 +193,36 @@ class Ronda:
 
     def _laco(self):
         while True:
-            time.sleep(30)
+            time.sleep(10)
             try:
                 if self._hora_do_acerto(time.time()):
                     self._dia_do_acerto = time.strftime("%Y-%m-%d")
                     self._executar(calibrar=False, so_acertar=True)
+                elif self._hora_de_voltar(time.time()):
+                    minutos = self.cfg["minutos_para_voltar"]
+                    self.log(f"[ronda] câmera parada há {minutos} min fora do ponto padrão: voltando")
+                    self._executar(calibrar=False, so_ir_padrao=True)
+                    self.mensagem = f"voltou ao ponto padrão ({minutos} min parada)"
                 elif self._pode_comecar(time.time()):
                     self._executar(calibrar=not self.calibrada())
             except Exception as e:  # a ronda nunca pode derrubar a central
                 self.mensagem = f"erro: {e}"
                 self.log(f"[ronda] erro: {e}")
+
+    def _hora_de_voltar(self, agora):
+        c = self.cfg
+        minutos = c["minutos_para_voltar"]
+        if not minutos or self.fazendo or not self.calibrada() or self.posicao is None:
+            return False
+        if self.posicao == c["ponto_padrao"] and self.inclinacao == 0:
+            return False
+        if agora - self.ultimo_movimento < minutos * 60:
+            return False
+        if self.alvo_visto_ha:  # o Acompanhar está de olho em alguém aqui: não sai
+            visto = self.alvo_visto_ha()
+            if visto is not None and visto < minutos * 60:
+                return False
+        return True
 
     def _hora_do_acerto(self, agora):
         hora = self.cfg["hora_acerto"]
@@ -222,6 +256,7 @@ class Ronda:
                     self.log("[ronda] acertando a contagem de passos")
                     self._encostar_na_ponta()
                 self._ir_para(self.cfg["ponto_padrao"])
+                self._desfazer_inclinacao()
                 self.mensagem = ("contagem acertada; câmera no ponto padrão" if so_acertar
                                  else "câmera no ponto padrão")
             except Exception as e:
@@ -302,9 +337,21 @@ class Ronda:
         self._mover(-1, total - esquerda)
         c["total_passos"], c["ponto_padrao"] = total, esquerda
         self.posicao = esquerda
+        self.inclinacao = 0
         self._salvar()
         self.log(f"[ronda] calibrada: {total} passos de ponta a ponta; ponto padrão no passo {esquerda}")
         return True
+
+    def _desfazer_inclinacao(self):
+        if not self.inclinacao:
+            return
+        passos = abs(self.inclinacao)
+        spp = self.cfg["segundos_por_passo"]
+        self.gravador.ignorar_movimento(passos * spp + self.cfg["segundos_imagem"] + 2)
+        self.motor.passos(0, -1 if self.inclinacao > 0 else 1, passos, intervalo=spp)
+        self._fim_movimento = time.time()
+        self.gravador.ignorar_movimento(self.cfg["segundos_imagem"] + 2)
+        self.inclinacao = 0
 
     def _ir_para(self, alvo):
         atual = self.posicao if self.posicao is not None else self.cfg["ponto_padrao"]
@@ -343,6 +390,7 @@ class Ronda:
         c = self.cfg
         padrao = c["ponto_padrao"]
         inicio, fim = self.trecho()
+        self._desfazer_inclinacao()  # a ronda olha na altura do ponto padrão
         if c["encostar_na_ponta"]:
             self._encostar_na_ponta()
         total_paradas = 1 + -(-(fim - inicio) // max(1, c["passos_por_parada"]))
