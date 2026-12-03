@@ -113,6 +113,7 @@ class Gravador:
         self.ultima_deteccao = None
         self.ultima_pessoa = None       # hora em que a IA viu pessoa pela última vez
         self.ultimas_deteccoes = (0.0, [], (LARGURA_IA, ALTURA_IA))  # (hora, achados, tamanho) p/ acompanhar
+        self.ao_vivo_ate = 0.0          # painel aberto com os quadrados: a IA olha mesmo sem movimento
         self.videos_pessoa_hoje = collections.Counter()
         self.videos_cachorro_hoje = collections.Counter()
         self.descartados_hoje = collections.Counter()
@@ -285,15 +286,23 @@ class Gravador:
 
     # ------------------------------------------------------------------ IA
 
+    def pedir_ia_ao_vivo(self, segundos=6):
+        """O painel está mostrando os quadrados: mantém a IA olhando por mais alguns segundos."""
+        self.ao_vivo_ate = time.time() + segundos
+
     def _talvez_analisar_ia(self, agora):
         ev = self.evento
-        if not ev or self.quadro_rgb is None:
+        ao_vivo = agora < self.ao_vivo_ate
+        if (not ev and not ao_vivo) or self.quadro_rgb is None:
             return
-        intervalo = self.cfg["segundos_entre_ia"] * (5 if ev.get("cachorro") else 1)
+        if ao_vivo:
+            intervalo = 0.4  # o detector entrega 2 imagens por segundo
+        else:
+            intervalo = self.cfg["segundos_entre_ia"] * (5 if ev.get("cachorro") else 1)
         if agora - self.ultima_ia < intervalo:
             return
         try:
-            self.fila_ia.put_nowait((self.quadro_rgb, ev["inicio"]))
+            self.fila_ia.put_nowait((self.quadro_rgb, ev["inicio"] if ev else None))
             self.ultima_ia = agora
         except queue.Full:
             pass  # a IA ainda está analisando o quadro anterior

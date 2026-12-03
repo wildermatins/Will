@@ -316,6 +316,18 @@ class Painel(BaseHTTPRequestHandler):
         if caminho in ("/", "/index.html"):
             # a página é a da versão que está rodando (lida ao ligar), para não misturar versões
             self._responder(200, Estado.painel_html, "text/html; charset=utf-8")
+        elif caminho == "/api/deteccoes":
+            # O painel pede os quadrados: liga a IA ao vivo e devolve o que ela viu por último.
+            g = Estado.gravador
+            if not g or not g.ia:
+                return self._json(200, {"ativo": False, "itens": []})
+            g.pedir_ia_ao_vivo()
+            hora, achados, (largura, altura) = g.ultimas_deteccoes
+            idade = time.time() - hora
+            itens = [{"nome": nome, "confianca": round(conf, 2), "caixa": list(caixa)}
+                     for nome, conf, caixa in achados] if idade < 3 else []
+            self._json(200, {"ativo": True, "largura": largura, "altura": altura,
+                             "idade": round(idade, 1), "itens": itens})
         elif caminho == "/api/videos":
             self._json(200, {"itens": Estado.gravador.listar_arquivo() if Estado.gravador else [],
                              "dias": Estado.gravador.cfg["dias_no_celular"] if Estado.gravador else 0})

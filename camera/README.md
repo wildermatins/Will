@@ -376,3 +376,11 @@ inclinação. Vale para qualquer motivo: as setas do painel, o Acompanhar, etc. 
 quando o **Acompanhar** está ligado e viu o alvo nesses 3 minutos: aí ela fica, para não
 perder a cachorrinha. Ajuste em `config.json`, seção `"ronda"`: `"minutos_para_voltar"`
 (0 = nunca volta sozinha).
+
+## Quadrados da IA na imagem
+
+Com o painel aberto, a IA desenha um **quadrado verde** em cada pessoa e um **laranja** em cada
+cachorro, com a confiança (ex.: "pessoa 87%"). Enquanto o painel está aberto, a IA olha a
+imagem 2 vezes por segundo, mesmo sem movimento. Com o painel fechado, ela só analisa
+quando há movimento. O quadrado chega com 1 a 2 segundos de atraso em relação ao vídeo.
+Para desligar, use **Quadrados: Não** no painel; a escolha fica salva no navegador.
