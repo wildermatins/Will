@@ -384,3 +384,15 @@ cachorro, com a confiança (ex.: "pessoa 87%"). Enquanto o painel está aberto, 
 imagem 2 vezes por segundo, mesmo sem movimento. Com o painel fechado, ela só analisa
 quando há movimento. O quadrado chega com 1 a 2 segundos de atraso em relação ao vídeo.
 Para desligar, use **Quadrados: Não** no painel; a escolha fica salva no navegador.
+
+## Motor mais rápido
+
+- **Segurar a seta:** no painel, segurar uma seta faz a câmera girar até você soltar, como no
+  app Yoosee. Um toque rápido continua dando poucos passos.
+- **Testar velocidade do motor:** fica no quadro Ronda → "Marcar o trecho e o ponto
+  padrão". A câmera gira um pouco com comandos cada vez mais rápidos (0,5 s, 0,3 s, 0,2 s e
+  0,12 s) e também no modo contínuo, e mede pela imagem quanto andou em cada caso. Ela fica
+  com o mais rápido que ainda anda um passo inteiro por comando, para a contagem da ronda
+  continuar certa. Se o giro contínuo for bem mais rápido, "segurar a seta" passa a usá-lo.
+  O resultado vale para o painel, a ronda e o Acompanhar. Faça o teste de dia, com a sala
+  clara.

@@ -59,11 +59,20 @@ class Motor:
         comando = self._comando(dx, dy, limite=1)
         aceitos = 0
         for _ in range(quantidade):
+            inicio = time.time()
             if self._chamar(comando) is not None:
                 aceitos += 1
-            time.sleep(intervalo)
+            time.sleep(max(0.0, intervalo - (time.time() - inicio)))  # um comando a cada 'intervalo'
         self.parar()
         return aceitos
+
+    def continuo(self, dx, dy, segundos):
+        """Um único comando de girar (sem repetir) e Stop depois de 'segundos'."""
+        limite = max(2, math.ceil(segundos) + 2)
+        aceitou = self._chamar(self._comando(dx, dy, limite=limite)) is not None
+        time.sleep(segundos)
+        self.parar()
+        return aceitou
 
     def mover(self, dx, dy, segundos):
         """Repete o comando a cada meio segundo: funciona tanto em câmeras que giram
@@ -80,6 +89,14 @@ class Motor:
             time.sleep(min(0.5, restante))
         self.parar()
         return aceitos
+
+    def um_passo(self, dx, dy):
+        """Um comando de movimento, sem parar depois (para segurar a seta)."""
+        return self._chamar(self._comando(dx, dy, limite=1)) is not None
+
+    def comecar_continuo(self, dx, dy, limite=10):
+        """Começa a girar sem parar (até 'limite' segundos ou até parar())."""
+        return self._chamar(self._comando(dx, dy, limite=limite)) is not None
 
     def parar(self):
         self._chamar(f"<tptz:Stop><tptz:ProfileToken>{self.perfil}</tptz:ProfileToken>"

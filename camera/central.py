@@ -49,7 +49,11 @@ PORTA_WEBRTC = 8889
 PORTA_HLS = 8888
 PORTA_RTSP = 8554
 MAX_PASSOS = 20
-SEGUNDOS_POR_PASSO = 0.5
+SEGUNDOS_POR_PASSO = 0.5  # padrão; o teste de velocidade da ronda pode deixar mais rápido
+
+
+def segundos_por_passo():
+    return Estado.ronda.cfg["segundos_por_passo"] if Estado.ronda else SEGUNDOS_POR_PASSO
 
 DIRECOES = {"d": (1, 0), "a": (-1, 0), "w": (0, 1), "s": (0, -1)}
 
@@ -234,6 +238,63 @@ def salvar_secao(nome, valor):
         salvar_privado(ARQ_CONFIG, json.dumps(Estado.cfg, indent=2))
 
 
+class Segurar:
+    """Seta segurada no painel: gira até soltar (o painel renova o pedido enquanto segura)."""
+    trava = threading.Lock()
+    ate = 0.0
+    direcao = (0, 0)
+    rodando = False
+
+
+def modo_continuo_vale_a_pena():
+    """Usa o giro contínuo quando o teste de velocidade mostrou que ele é bem mais rápido."""
+    tv = Estado.ronda.teste_velocidade if Estado.ronda else None
+    if not tv or not tv.get("resultados") or not tv.get("escolhido"):
+        return None
+    base = tv["resultados"][0]["por_passo"]
+    melhor = max(r["velocidade"] for r in tv["resultados"])
+    if base >= 1 and tv["continuo"] > 1.3 * melhor:
+        return tv["continuo"] / base  # passos por segundo no giro contínuo
+    return None
+
+
+def segurar_em_segundo_plano():
+    dx, dy = Segurar.direcao
+    andou = 0
+    try:
+        if Estado.seguidor:
+            Estado.seguidor.pausar_por_mexida_manual()
+        passos_por_segundo = modo_continuo_vale_a_pena()
+        if passos_por_segundo:
+            inicio = time.time()
+            Estado.motor.comecar_continuo(dx, dy, limite=12)
+            while time.time() < Segurar.ate and time.time() - inicio < 10:
+                if Estado.gravador:
+                    Estado.gravador.ignorar_movimento(5)
+                time.sleep(0.1)
+            Estado.motor.parar()
+            andou = round((time.time() - inicio) * passos_por_segundo)
+        else:
+            spp = segundos_por_passo()
+            while time.time() < Segurar.ate and andou < 200:
+                inicio = time.time()
+                if Estado.gravador:
+                    Estado.gravador.ignorar_movimento(spp + 5)
+                Estado.motor.um_passo(dx, dy)
+                andou += 1
+                time.sleep(max(0.0, spp - (time.time() - inicio)))
+            Estado.motor.parar()
+        if Estado.gravador:
+            Estado.gravador.ignorar_movimento(5)
+    finally:
+        if Estado.ronda and dx:
+            Estado.ronda.registrar_movimento(dx * andou)
+        if Estado.ronda and dy:
+            Estado.ronda.registrar_inclinacao(dy * andou)
+        Segurar.rodando = False
+        Estado.trava_motor.release()
+
+
 def mover_em_segundo_plano(dx, dy, quantidade):
     if Estado.seguidor:
         Estado.seguidor.pausar_por_mexida_manual()  # não briga com quem está mexendo na câmera
@@ -244,8 +305,8 @@ def mover_em_segundo_plano(dx, dy, quantidade):
             Estado.ronda.registrar_inclinacao(dy * quantidade)
         if Estado.gravador:
             # a imagem inteira muda quando a câmera gira: isso não é movimento das cachorrinhas
-            Estado.gravador.ignorar_movimento(quantidade * SEGUNDOS_POR_PASSO + 4)
-        Estado.motor.passos(dx, dy, quantidade, intervalo=SEGUNDOS_POR_PASSO)
+            Estado.gravador.ignorar_movimento(quantidade * segundos_por_passo() + 4)
+        Estado.motor.passos(dx, dy, quantidade, intervalo=segundos_por_passo())
         if Estado.gravador:
             Estado.gravador.ignorar_movimento(4)  # o motor pode ter demorado mais que o previsto
     finally:
@@ -374,6 +435,27 @@ class Painel(BaseHTTPRequestHandler):
             except (ValueError, TypeError):
                 return self._json(400, {"erro": "pedido inválido"})
             return self._json(200, Estado.avisos.configurar(pedido))
+        if caminho == "/api/segurar":
+            if Estado.motor is None:
+                return self._json(503, {"erro": "motor não conectado"})
+            try:
+                pedido = self._ler_json()
+                if pedido.get("parar"):
+                    Segurar.ate = 0.0
+                    return self._json(200, {"ok": True})
+                direcao = DIRECOES[pedido.get("dir")]
+            except (ValueError, KeyError, TypeError, AttributeError):
+                return self._json(400, {"erro": "pedido inválido"})
+            with Segurar.trava:
+                if Segurar.rodando:  # renovação enquanto o dedo continua na seta
+                    if direcao == Segurar.direcao:
+                        Segurar.ate = time.time() + 0.8
+                    return self._json(200, {"ok": True})
+                if not Estado.trava_motor.acquire(blocking=False):
+                    return self._json(409, {"erro": "a câmera está ocupada"})
+                Segurar.direcao, Segurar.ate, Segurar.rodando = direcao, time.time() + 0.8, True
+            threading.Thread(target=segurar_em_segundo_plano, daemon=True).start()
+            return self._json(200, {"ok": True})
         if caminho == "/api/seguir":
             if Estado.seguidor is None:
                 return self._json(503, {"erro": "acompanhar indisponível (precisa do motor, da gravação e da IA)"})
@@ -424,7 +506,8 @@ class Painel(BaseHTTPRequestHandler):
         if not Estado.trava_motor.acquire(blocking=False):
             if Estado.ronda and Estado.ronda.fazendo:
                 ocupada = {"calibrando": "calibrando", "ronda": "fazendo a ronda",
-                           "indo": "indo para o ponto padrão"}.get(Estado.ronda.fazendo, "ocupada")
+                           "indo": "indo para o ponto padrão",
+                           "testando": "testando a velocidade"}.get(Estado.ronda.fazendo, "ocupada")
                 return self._json(409, {"erro": f"a câmera está {ocupada}; espere terminar"})
             return self._json(409, {"erro": "a câmera ainda está se mexendo"})
         threading.Thread(target=mover_em_segundo_plano, args=(dx, dy, quantidade), daemon=True).start()

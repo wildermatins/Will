@@ -76,6 +76,7 @@
     font-size: 1.6rem; cursor: pointer; touch-action: manipulation; user-select: none; -webkit-user-select: none;
   }
   .motor button:active { background: var(--botao-ativo); transform: scale(.97); }
+  .motor button { -webkit-touch-callout: none; }
   .motor button:disabled { opacity: .4; cursor: not-allowed; }
   .motor .vazio { visibility: hidden; }
   .motor .centro { font-size: .75rem; color: var(--suave); display: grid; place-items: center; text-align: center; border: 0; background: transparent; }
@@ -260,6 +261,7 @@
       <dt>Ponto padrão</dt><dd id="ronda-padrao">—</dd>
       <dt>Câmera agora</dt><dd id="ronda-pos">—</dd>
       <dt>Volta sozinha</dt><dd id="ronda-volta">—</dd>
+      <dt>Motor</dt><dd id="ronda-motor">—</dd>
     </dl>
     <div class="acoes" style="margin-top:12px">
       <button type="button" class="botao-sec" data-ronda="agora">Fazer ronda agora</button>
@@ -282,6 +284,7 @@
         <button type="button" class="botao-sec" data-ronda="limpar_trecho">Apagar trecho (giro inteiro)</button>
         <button type="button" class="botao-sec" data-ronda="acertar">Acertar contagem agora</button>
         <button type="button" class="botao-sec" data-ronda="calibrar">Calibrar de novo</button>
+        <button type="button" class="botao-sec" data-ronda="velocidade">Testar velocidade do motor</button>
       </div>
       <p style="margin:8px 0 0;color:var(--suave)">A ronda vai direto ao início do trecho e só para e olha
         dentro dele. Uma vez por dia, às 4h, a câmera encosta na ponta mais próxima e volta, para a contagem de
@@ -382,7 +385,31 @@
       aviso("Sem resposta da central. Ela ainda está ligada no Termux?", true);
     }
   }
-  botoesMotor.forEach(b => b.addEventListener("click", () => mover(b.dataset.dir)));
+  // Toque rápido = alguns passos. Segurar a seta = gira até soltar (como no app Yoosee).
+  botoesMotor.forEach(b => {
+    let timer = null, renovar = null, segurando = false;
+    const enviarSegurar = corpo => fetch("/api/segurar", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(corpo) }).catch(() => {});
+    const soltar = () => {
+      clearTimeout(timer); timer = null;
+      if (segurando) { clearInterval(renovar); enviarSegurar({ parar: true }); aviso("Parou."); }
+    };
+    b.addEventListener("pointerdown", ev => {
+      if (ev.button !== undefined && ev.button !== 0) return;
+      segurando = false;
+      timer = setTimeout(() => {
+        segurando = true; aviso("Girando… solte para parar.");
+        enviarSegurar({ dir: b.dataset.dir });
+        renovar = setInterval(() => enviarSegurar({ dir: b.dataset.dir }), 300);
+      }, 350);
+    });
+    ["pointerup", "pointerleave", "pointercancel"].forEach(t => b.addEventListener(t, soltar));
+    b.addEventListener("contextmenu", ev => ev.preventDefault());
+    b.addEventListener("click", ev => {
+      if (segurando) { segurando = false; return; }  // foi um "segurar": não manda passos extras
+      mover(b.dataset.dir);
+    });
+  });
   document.addEventListener("keydown", e => {
     const mapa = { ArrowRight: "d", ArrowLeft: "a", ArrowUp: "w", ArrowDown: "s" };
     if (mapa[e.key]) { e.preventDefault(); mover(mapa[e.key]); }
@@ -446,7 +473,7 @@
     rChave.textContent = r.ativa ? "Ronda ligada" : "Ronda desligada";
     const t = (id, v) => document.getElementById(id).textContent = v;
     t("ronda-agora", r.fazendo === "calibrando" ? "calibrando… (alguns minutos)" : r.fazendo === "ronda" ? "fazendo a ronda…"
-      : r.fazendo === "indo" ? "movendo…" : r.posicao !== null && r.posicao === r.ponto_padrao ? "no ponto padrão" : "parada");
+      : r.fazendo === "indo" ? "movendo…" : r.fazendo === "testando" ? "testando a velocidade…" : r.posicao !== null && r.posicao === r.ponto_padrao ? "no ponto padrão" : "parada");
     t("ronda-proxima", r.ativa ? `${r.proxima} · a cada ${r.intervalo_horas} h, das ${r.horario[0]}h às ${r.horario[1]}h` : "desligada");
     if (r.calibrada) {
       t("ronda-trecho", r.trecho_marcado ? `passo ${r.trecho[0]} ao ${r.trecho[1]} (de 0 a ${r.total_passos})`
@@ -454,6 +481,9 @@
       t("ronda-padrao", `passo ${r.ponto_padrao}`);
       t("ronda-pos", r.posicao === null ? "—" : `passo ${r.posicao}${r.inclinacao ? ` (inclinada ${r.inclinacao > 0 ? "↑" : "↓"}${Math.abs(r.inclinacao)})` : ""}`);
       t("ronda-volta", r.minutos_para_voltar ? `ao ponto padrão após ${r.minutos_para_voltar} min parada` : "desligado");
+      const tv = r.teste_velocidade;
+      t("ronda-motor", `1 comando a cada ${String(r.segundos_por_passo).replace(".", ",")} s` +
+        (tv ? ` (testado às ${tv.hora})` : " (ainda não testado)"));
     } else {
       t("ronda-trecho", "calibra sozinha na 1ª ronda");
       t("ronda-padrao", "—"); t("ronda-pos", "—");
@@ -477,6 +507,7 @@
   rChave.addEventListener("click", () => enviarRonda({ ativa: rChave.getAttribute("aria-pressed") !== "true" }));
   document.querySelectorAll("[data-ronda]").forEach(b => b.addEventListener("click", () => {
     if (b.dataset.ronda === "calibrar" && !confirm("A câmera vai girar de ponta a ponta para medir o giro (alguns minutos). Continuar?")) return;
+    if (b.dataset.ronda === "velocidade" && !confirm("A câmera vai girar um pouco para os lados algumas vezes (uns 2 minutos) para medir a velocidade do motor. Continuar?")) return;
     if (b.dataset.ronda === "limpar_trecho" && !confirm("Apagar o trecho marcado? A ronda volta a percorrer o giro inteiro.")) return;
     enviarRonda({ acao: b.dataset.ronda });
   }));

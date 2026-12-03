@@ -184,7 +184,7 @@ class Seguidor:
             return
         try:
             self.fazendo = "seguindo"
-            spp = c["segundos_por_passo"]
+            spp = r.cfg["segundos_por_passo"] if r is not None else c["segundos_por_passo"]
             total = abs(passos_h) + abs(passos_v)
             g.ignorar_movimento(total * spp + c["segundos_imagem"] + 2)
             if passos_h:

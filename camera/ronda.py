@@ -48,7 +48,8 @@ LIMIAR_PARADO = 0.06  # menos de 6% da imagem mudou depois de mandar andar = câ
 
 # O que a ronda guarda no config.json: só o que você marcou/mediu. O resto segue o PADRAO do
 # programa, para as melhorias novas valerem sem precisar apagar nada.
-GUARDAR = ("ativa", "total_passos", "ponto_padrao", "trecho_inicio", "trecho_fim")
+GUARDAR = ("ativa", "total_passos", "ponto_padrao", "trecho_inicio", "trecho_fim", "segundos_por_passo")
+INTERVALOS_TESTE = (0.5, 0.3, 0.2, 0.12)  # segundos entre comandos testados no teste de velocidade
 # Padrões da primeira versão, que eram salvos junto por engano: se o valor salvo é igual a
 # um deles, era só o padrão antigo (não uma escolha sua) e é descartado ao ligar.
 PADRAO_V1 = {"intervalo_horas": 3, "hora_inicio": 8, "hora_fim": 21, "minutos_sem_movimento": 15,
@@ -90,6 +91,7 @@ class Ronda:
         self.inclinacao = 0              # passos para cima (+) ou para baixo (-) desde o ponto padrão
         self.ultimo_movimento = time.time()
         self.alvo_visto_ha = None        # (central) segundos desde que o Acompanhar viu o alvo, ou None
+        self.teste_velocidade = None     # resultado do último teste de velocidade do motor
         self._dia_do_acerto = time.strftime("%Y-%m-%d")  # o primeiro acerto é na próxima madrugada
 
     # ------------------------------------------------------------------ painel
@@ -114,6 +116,8 @@ class Ronda:
             "ativa": c["ativa"],
             "calibrada": self.calibrada(),
             "fazendo": self.fazendo,
+            "segundos_por_passo": c["segundos_por_passo"],
+            "teste_velocidade": self.teste_velocidade,
             "mensagem": self.mensagem,
             "proxima": time.strftime("%H:%M", time.localtime(self.proxima)) if c["ativa"] else None,
             "ultima": self.ultima,
@@ -139,7 +143,8 @@ class Ronda:
         limpar_trecho. Devolve (ok, mensagem)."""
         if self.fazendo:
             return False, {"calibrando": "a câmera está calibrando", "ronda": "a câmera está fazendo a ronda",
-                           "indo": "a câmera está indo para o ponto padrão"}[self.fazendo]
+                           "indo": "a câmera está indo para o ponto padrão",
+                           "testando": "a câmera está testando a velocidade"}.get(self.fazendo, "a câmera está ocupada")
         marcas = {"ponto_padrao": ("ponto_padrao", "ponto padrão"),
                   "marcar_inicio": ("trecho_inicio", "início do trecho"),
                   "marcar_fim": ("trecho_fim", "fim do trecho")}
@@ -169,6 +174,11 @@ class Ronda:
             threading.Thread(target=self._executar, kwargs={"calibrar": False, "so_acertar": True},
                              daemon=True).start()
             return True, "acertando a contagem (vai até a ponta mais próxima e volta)"
+        if acao == "velocidade":
+            if not self.calibrada():
+                return False, "faça a primeira ronda (calibração) antes"
+            threading.Thread(target=self._executar_teste_velocidade, daemon=True).start()
+            return True, "testando a velocidade do motor (uns 2 minutos; a câmera vai girar)"
         if acao not in ("agora", "calibrar"):
             return False, "ação desconhecida"
         threading.Thread(target=self._executar, args=(acao == "calibrar",), daemon=True).start()
@@ -293,6 +303,86 @@ class Ronda:
         self._fim_movimento = time.time()
         # o motor de verdade pode demorar mais que o previsto: ignora a partir de quando parou
         self.gravador.ignorar_movimento(self.cfg["segundos_imagem"] + 2)
+
+    # ------------------------------------------------------------------ velocidade do motor
+
+    @staticmethod
+    def deslocamento_horizontal(antes, depois, largura=160, altura=90, max_lag=100):
+        """Quantos pontos (de 160) a imagem andou para a esquerda entre dois quadros pequenos.
+        Positivo = a câmera girou para a direita. Compara a média de cada coluna."""
+        def perfil(q):
+            return [sum(q[y * largura + x] for y in range(altura)) / altura for x in range(largura)]
+        pa, pb = perfil(antes), perfil(depois)
+        melhor, melhor_lag = None, 0
+        for lag in range(-max_lag, max_lag + 1):
+            xs = range(max(0, lag), min(largura, largura + lag))
+            if len(xs) < 40:
+                continue
+            erro = sum(abs(pa[x] - pb[x - lag]) for x in xs) / len(xs)
+            if melhor is None or erro < melhor:
+                melhor, melhor_lag = erro, lag
+        return melhor_lag
+
+    def _medir(self, funcao_movimento):
+        """Executa um movimento e devolve (quanto a imagem andou, segundos que levou)."""
+        antes, _ = self._quadro_depois(self._fim_movimento + self.cfg["segundos_imagem"])
+        self.gravador.ignorar_movimento(30)
+        inicio = time.time()
+        funcao_movimento()
+        duracao = time.time() - inicio
+        self._fim_movimento = time.time()
+        depois, _ = self._quadro_depois(self._fim_movimento + self.cfg["segundos_imagem"])
+        return self.deslocamento_horizontal(antes, depois), duracao
+
+    def _executar_teste_velocidade(self):
+        if not self.trava_motor.acquire(timeout=30):
+            self.mensagem = "motor ocupado; tente de novo"
+            return
+        try:
+            self.fazendo = "testando"
+            self.mensagem = "testando a velocidade do motor…"
+            self.log("[ronda] teste de velocidade do motor")
+            self._desfazer_inclinacao()
+            meio = self.cfg["total_passos"] // 2   # longe das pontas, para ter espaço dos dois lados
+            self._ir_para(meio)
+            resultados, n = [], 4
+            for intervalo in INTERVALOS_TESTE:
+                andou, duracao = self._medir(lambda: self.motor.passos(+1, 0, n, intervalo=intervalo))
+                self._medir(lambda: self.motor.passos(-1, 0, n, intervalo=intervalo))  # volta
+                resultados.append({"intervalo": intervalo, "por_passo": round(andou / n, 2),
+                                   "velocidade": round(andou / max(duracao, 0.01), 1)})
+                self.log(f"[ronda] comando a cada {intervalo}s: {andou / n:.1f} pontos por passo, "
+                         f"{andou / max(duracao, 0.01):.0f} pontos/s")
+            continuo, duracao = self._medir(lambda: self.motor.continuo(+1, 0, 0.6))
+            self._medir(lambda: self.motor.continuo(-1, 0, 0.6))
+            vel_continuo = round(continuo / max(duracao, 0.01), 1)
+            self.log(f"[ronda] modo contínuo: {vel_continuo:.0f} pontos/s")
+
+            base = resultados[0]["por_passo"]
+            if base < 1:
+                self.mensagem = "não consegui medir: a imagem quase não mudou (sala escura ou parede lisa?)"
+                escolhido = None
+            else:
+                # o mais rápido que ainda anda um passo inteiro por comando (senão a contagem erra)
+                bons = [r for r in resultados if r["por_passo"] >= 0.8 * base]
+                escolhido = max(bons, key=lambda r: r["velocidade"])
+                antes = self.cfg["segundos_por_passo"]
+                self.cfg["segundos_por_passo"] = escolhido["intervalo"]
+                self._salvar()
+                ganho = escolhido["velocidade"] / max(resultados[0]["velocidade"], 0.1)
+                self.mensagem = (f"motor ajustado: um comando a cada {escolhido['intervalo']}s "
+                                 f"({ganho:.1f}x mais rápido que 0,5s; antes era {antes}s)")
+            self.teste_velocidade = {"hora": time.strftime("%H:%M"), "resultados": resultados,
+                                     "continuo": vel_continuo,
+                                     "escolhido": escolhido["intervalo"] if escolhido else None}
+            self.log(f"[ronda] {self.mensagem}")
+            self._ir_para(self.cfg["ponto_padrao"])
+        except Exception as e:
+            self.mensagem = f"erro no teste de velocidade: {e}"
+            self.log(f"[ronda] {self.mensagem}")
+        finally:
+            self.fazendo = None
+            self.trava_motor.release()
 
     def _quadro_depois(self, momento, limite=20):
         g = self.gravador
