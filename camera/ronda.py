@@ -43,12 +43,14 @@ PADRAO = {
     "minutos_para_voltar": 3,    # parada fora do ponto padrão por esse tempo -> volta (0 = nunca)
     "segundos_imagem": 3.0,     # tempo para a imagem nova chegar depois de mexer
     "segundos_por_passo": 0.5,
+    "motor_em_rajada": False,   # o teste de velocidade liga se a câmera aceitar comandos sobrepostos
 }
 LIMIAR_PARADO = 0.06  # menos de 6% da imagem mudou depois de mandar andar = câmera parada
 
 # O que a ronda guarda no config.json: só o que você marcou/mediu. O resto segue o PADRAO do
 # programa, para as melhorias novas valerem sem precisar apagar nada.
-GUARDAR = ("ativa", "total_passos", "ponto_padrao", "trecho_inicio", "trecho_fim", "segundos_por_passo")
+GUARDAR = ("ativa", "total_passos", "ponto_padrao", "trecho_inicio", "trecho_fim", "segundos_por_passo",
+           "motor_em_rajada")
 INTERVALOS_TESTE = (0.5, 0.3, 0.2, 0.12)  # segundos entre comandos testados no teste de velocidade
 # Padrões da primeira versão, que eram salvos junto por engano: se o valor salvo é igual a
 # um deles, era só o padrão antigo (não uma escolha sua) e é descartado ao ligar.
@@ -92,6 +94,8 @@ class Ronda:
         self.ultimo_movimento = time.time()
         self.alvo_visto_ha = None        # (central) segundos desde que o Acompanhar viu o alvo, ou None
         self.teste_velocidade = None     # resultado do último teste de velocidade do motor
+        if hasattr(motor, "rajada"):
+            motor.rajada = bool(self.cfg["motor_em_rajada"])
         self._dia_do_acerto = time.strftime("%Y-%m-%d")  # o primeiro acerto é na próxima madrugada
 
     # ------------------------------------------------------------------ painel
@@ -117,6 +121,7 @@ class Ronda:
             "calibrada": self.calibrada(),
             "fazendo": self.fazendo,
             "segundos_por_passo": c["segundos_por_passo"],
+            "motor_em_rajada": c["motor_em_rajada"],
             "teste_velocidade": self.teste_velocidade,
             "mensagem": self.mensagem,
             "proxima": time.strftime("%H:%M", time.localtime(self.proxima)) if c["ativa"] else None,
@@ -344,14 +349,30 @@ class Ronda:
             self.log("[ronda] teste de velocidade do motor")
             self._desfazer_inclinacao()
             meio = self.cfg["total_passos"] // 2   # longe das pontas, para ter espaço dos dois lados
+            rajada_antes = getattr(self.motor, "rajada", False)
+            if hasattr(self.motor, "rajada"):
+                self.motor.rajada = False
             self._ir_para(meio)
+            resposta = self.motor.tempo_de_resposta() if hasattr(self.motor, "tempo_de_resposta") else None
+            if resposta is not None:
+                self.log(f"[ronda] a câmera demora {resposta:.2f}s para responder cada comando")
             resultados, n = [], 4
-            for intervalo in INTERVALOS_TESTE:
-                andou, duracao = self._medir(lambda: self.motor.passos(+1, 0, n, intervalo=intervalo))
-                self._medir(lambda: self.motor.passos(-1, 0, n, intervalo=intervalo))  # volta
-                resultados.append({"intervalo": intervalo, "por_passo": round(andou / n, 2),
+            modos = [("normal", i) for i in INTERVALOS_TESTE]
+            if hasattr(self.motor, "passos_em_rajada"):
+                modos += [("rajada", 0.3), ("rajada", 0.15)]
+            for modo, intervalo in modos:
+                if modo == "rajada":
+                    ida = lambda: self.motor.passos_em_rajada(+1, 0, n, intervalo)  # noqa: E731
+                    volta = lambda: self.motor.passos_em_rajada(-1, 0, n, intervalo)  # noqa: E731
+                else:
+                    ida = lambda: self.motor.passos(+1, 0, n, intervalo=intervalo)  # noqa: E731
+                    volta = lambda: self.motor.passos(-1, 0, n, intervalo=intervalo)  # noqa: E731
+                andou, duracao = self._medir(ida)
+                self._medir(volta)
+                resultados.append({"modo": modo, "intervalo": intervalo, "por_passo": round(andou / n, 2),
                                    "velocidade": round(andou / max(duracao, 0.01), 1)})
-                self.log(f"[ronda] comando a cada {intervalo}s: {andou / n:.1f} pontos por passo, "
+                nome = "sem esperar resposta, " if modo == "rajada" else ""
+                self.log(f"[ronda] {nome}comando a cada {intervalo}s: {andou / n:.1f} pontos por passo, "
                          f"{andou / max(duracao, 0.01):.0f} pontos/s")
             continuo, duracao = self._medir(lambda: self.motor.continuo(+1, 0, 0.6))
             self._medir(lambda: self.motor.continuo(-1, 0, 0.6))
@@ -366,15 +387,20 @@ class Ronda:
                 # o mais rápido que ainda anda um passo inteiro por comando (senão a contagem erra)
                 bons = [r for r in resultados if r["por_passo"] >= 0.8 * base]
                 escolhido = max(bons, key=lambda r: r["velocidade"])
-                antes = self.cfg["segundos_por_passo"]
                 self.cfg["segundos_por_passo"] = escolhido["intervalo"]
+                self.cfg["motor_em_rajada"] = escolhido["modo"] == "rajada"
+                rajada_antes = self.cfg["motor_em_rajada"]
                 self._salvar()
                 ganho = escolhido["velocidade"] / max(resultados[0]["velocidade"], 0.1)
-                self.mensagem = (f"motor ajustado: um comando a cada {escolhido['intervalo']}s "
-                                 f"({ganho:.1f}x mais rápido que 0,5s; antes era {antes}s)")
+                como = "sem esperar resposta, " if escolhido["modo"] == "rajada" else ""
+                self.mensagem = (f"motor ajustado: {como}um comando a cada {escolhido['intervalo']}s "
+                                 f"({ganho:.1f}x a velocidade de antes)")
             self.teste_velocidade = {"hora": time.strftime("%H:%M"), "resultados": resultados,
-                                     "continuo": vel_continuo,
-                                     "escolhido": escolhido["intervalo"] if escolhido else None}
+                                     "continuo": vel_continuo, "resposta": resposta,
+                                     "escolhido": escolhido["intervalo"] if escolhido else None,
+                                     "modo": escolhido["modo"] if escolhido else None}
+            if hasattr(self.motor, "rajada"):
+                self.motor.rajada = rajada_antes
             self.log(f"[ronda] {self.mensagem}")
             self._ir_para(self.cfg["ponto_padrao"])
         except Exception as e:

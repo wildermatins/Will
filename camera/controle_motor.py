@@ -12,6 +12,7 @@ Uso:
 """
 
 import argparse
+import threading
 import getpass
 import math
 import sys
@@ -46,6 +47,7 @@ class Motor:
         self.url = url_ptz
         self.perfil = _escapar_xml(perfil or "")
         self.velocidade = 1.0
+        self.rajada = False   # True: manda os comandos sem esperar a resposta do anterior
 
     def _chamar(self, corpo):
         return self.cam.chamar(corpo, self.url)
@@ -59,6 +61,8 @@ class Motor:
     def passos(self, dx, dy, quantidade, intervalo=0.5):
         """Manda 'quantidade' comandos de movimento (esta câmera anda um passo por
         comando) e depois para. Retorna quantos a câmera aceitou."""
+        if self.rajada:
+            return self.passos_em_rajada(dx, dy, quantidade, intervalo)
         comando = self._comando(dx, dy, limite=1)
         aceitos = 0
         for _ in range(quantidade):
@@ -68,6 +72,33 @@ class Motor:
             time.sleep(max(0.0, intervalo - (time.time() - inicio)))  # um comando a cada 'intervalo'
         self.parar()
         return aceitos
+
+    def passos_em_rajada(self, dx, dy, quantidade, intervalo):
+        """Manda os comandos um atrás do outro, sem esperar a câmera responder o anterior
+        (ela demora para responder). Espera todas as respostas antes de parar."""
+        comando = self._comando(dx, dy, limite=1)
+        respostas = []
+
+        def enviar():
+            respostas.append(self._chamar(comando) is not None)
+
+        fios = []
+        for _ in range(quantidade):
+            fio = threading.Thread(target=enviar, daemon=True)
+            fio.start()
+            fios.append(fio)
+            time.sleep(intervalo)
+        for fio in fios:
+            fio.join(timeout=10)
+        self.parar()
+        return sum(respostas)
+
+    def tempo_de_resposta(self, vezes=3):
+        """Quanto a câmera demora para responder um comando do motor (segundos)."""
+        inicio = time.time()
+        for _ in range(vezes):
+            self.parar()
+        return (time.time() - inicio) / vezes
 
     def continuo(self, dx, dy, segundos):
         """Um único comando de girar (sem repetir) e Stop depois de 'segundos'."""

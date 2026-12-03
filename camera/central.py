@@ -276,13 +276,22 @@ def segurar_em_segundo_plano():
             andou = round((time.time() - inicio) * passos_por_segundo)
         else:
             spp = segundos_por_passo()
+            em_rajada = getattr(Estado.motor, "rajada", False)
+            fios = []
             while time.time() < Segurar.ate and andou < 200:
                 inicio = time.time()
                 if Estado.gravador:
                     Estado.gravador.ignorar_movimento(spp + 5)
-                Estado.motor.um_passo(dx, dy)
+                if em_rajada:  # não espera a câmera responder o comando anterior
+                    fio = threading.Thread(target=Estado.motor.um_passo, args=(dx, dy), daemon=True)
+                    fio.start()
+                    fios.append(fio)
+                else:
+                    Estado.motor.um_passo(dx, dy)
                 andou += 1
                 time.sleep(max(0.0, spp - (time.time() - inicio)))
+            for fio in fios:
+                fio.join(timeout=10)
             Estado.motor.parar()
         if Estado.gravador:
             Estado.gravador.ignorar_movimento(5)
