@@ -186,7 +186,7 @@ class Seguidor:
             self.fazendo = "seguindo"
             spp = r.cfg["segundos_por_passo"] if r is not None else c["segundos_por_passo"]
             total = abs(passos_h) + abs(passos_v)
-            g.ignorar_movimento(total * spp + c["segundos_imagem"] + 2)
+            g.ignorar_movimento(total * spp + c["segundos_imagem"] + 2, manter_gravacao=True)
             if passos_h:
                 self.motor.passos(1 if passos_h > 0 else -1, 0, abs(passos_h), intervalo=spp)
                 if r is not None:
@@ -195,7 +195,7 @@ class Seguidor:
                 self.motor.passos(0, 1 if passos_v > 0 else -1, abs(passos_v), intervalo=spp)
                 if r is not None:
                     r.registrar_inclinacao(passos_v)
-            g.ignorar_movimento(c["segundos_imagem"] + 2)
+            g.ignorar_movimento(c["segundos_imagem"] + 2, manter_gravacao=True)
             self.fim_ultimo_giro = time.time()
             seta = ("→" if passos_h > 0 else "←") * bool(passos_h) + ("↑" if passos_v > 0 else "↓") * bool(passos_v)
             self.ultimo_giro = {"hora": time.strftime("%H:%M"), "alvo": nome,

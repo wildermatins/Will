@@ -113,7 +113,8 @@ class Gravador:
         self.ultima_deteccao = None
         self.ultima_pessoa = None       # hora em que a IA viu pessoa pela última vez
         self.ultimas_deteccoes = (0.0, [], (LARGURA_IA, ALTURA_IA))  # (hora, achados, tamanho) p/ acompanhar
-        self.ao_vivo_ate = 0.0          # painel aberto com os quadrados: a IA olha mesmo sem movimento
+        self.ao_vivo_ate = 0.0
+        self.manter_evento_ate = 0.0    # o Acompanhar está girando: não encerra o vídeo nesse tempo          # painel aberto com os quadrados: a IA olha mesmo sem movimento
         self.videos_pessoa_hoje = collections.Counter()
         self.videos_cachorro_hoje = collections.Counter()
         self.descartados_hoje = collections.Counter()
@@ -165,10 +166,13 @@ class Gravador:
         with self.trava:
             self.cfg[chave] = valor
 
-    def ignorar_movimento(self, segundos):
-        """Chamado quando o motor gira: a imagem inteira muda, mas não é movimento real."""
+    def ignorar_movimento(self, segundos, manter_gravacao=False):
+        """Chamado quando o motor gira: a imagem inteira muda, mas não é movimento real.
+        manter_gravacao=True (só o Acompanhar): o vídeo de quem está sendo seguido não é cortado."""
         with self.trava:
             self.ignorar_ate = max(self.ignorar_ate, time.time() + segundos)
+            if manter_gravacao:
+                self.manter_evento_ate = max(self.manter_evento_ate, time.time() + segundos)
             self.anterior = None
             self.seguidos = 0
 
@@ -380,7 +384,7 @@ class Gravador:
             if movimento:
                 self.ultimo_movimento = agora
 
-            if self.evento is not None and agora < self.ignorar_ate:
+            if self.evento is not None and agora < self.manter_evento_ate:
                 self.evento["ultimo"] = agora  # a câmera está girando atrás de alguém: não encerra o vídeo
             if self.evento is None:
                 if self.seguidos >= c["quadros_para_confirmar"]:
