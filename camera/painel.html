@@ -94,6 +94,18 @@
   .player video, .player img { width: 100%; border-radius: 10px; background: #000; display: block; }
   .player p { margin: 6px 2px 0; font-size: .85rem; color: var(--suave); }
   .dia-titulo { font-size: .82rem; color: var(--suave); text-transform: uppercase; letter-spacing: .04em; margin: 14px 0 6px; }
+  details.dia { border-top: 1px solid var(--borda); }
+  details.dia:first-child { border-top: 0; }
+  details.dia > summary {
+    list-style: none; cursor: pointer; display: flex; justify-content: space-between; align-items: center;
+    padding: 12px 2px; font-size: .92rem; font-weight: 600;
+  }
+  details.dia > summary::-webkit-details-marker { display: none; }
+  details.dia > summary::after { content: "▾"; color: var(--suave); transition: transform .2s; }
+  details.dia[open] > summary::after { transform: rotate(180deg); }
+  details.dia > summary .conta { font-weight: 400; color: var(--suave); font-size: .85rem; margin-left: auto; margin-right: 10px; }
+  details.dia > .lista-videos { margin-bottom: 10px; }
+  .mais-videos { width: 100%; margin: 6px 0 12px; }
   .lista-videos { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
   .lista-videos button {
     width: 100%; display: flex; justify-content: space-between; align-items: center; gap: 10px;
@@ -589,12 +601,14 @@
   document.querySelectorAll("[data-alvo]").forEach(b => b.addEventListener("click", () => enviarSeguir({ alvo: b.dataset.alvo })));
 
   let filtroVideos = "todos", videoAtual = null, ultimaListaVideos = "";
+  const POR_DIA = 6;
+  const diasAbertos = new Set(), diasFechados = new Set(), diasCompletos = new Set();
   function rotuloDia(dia) {
     const d = new Date(dia + "T12:00:00"), hoje = new Date(), ontem = new Date(Date.now() - 864e5);
     const mesmo = (a, b) => a.toDateString() === b.toDateString();
     if (mesmo(d, hoje)) return "Hoje";
     if (mesmo(d, ontem)) return "Ontem";
-    return d.toLocaleDateString("pt-BR", { weekday: "long", day: "numeric", month: "long" });
+    return d.toLocaleDateString("pt-BR", { weekday: "short", day: "2-digit", month: "2-digit" });
   }
   function icone(i) { return i.tipo === "foto" ? "📷" : (i.cachorro ? "🐶" : "") + (i.pessoa ? "🧑" : "") || "👀"; }
   function descricao(i) {
@@ -631,21 +645,53 @@
     vazio.hidden = itens.length > 0;
     vazio.textContent = filtroVideos !== "todos" ? `Nenhum vídeo com ${filtroVideos} guardado no celular.`
       : `Nenhum vídeo ainda. Os vídeos dos últimos ${dados.dias} dias ficam aqui; os mais antigos, no Google Drive.`;
-    let diaAtual = null, ul = null;
+    // Um bloco por dia, que abre e fecha. Só o dia mais recente vem aberto; dentro de cada dia,
+    // os primeiros vídeos e um botão "Mostrar mais". O que você abriu continua aberto.
+    const porDia = new Map();
     for (const i of itens) {
-      if (i.dia !== diaAtual) {
-        diaAtual = i.dia;
-        const h = document.createElement("div"); h.className = "dia-titulo"; h.textContent = rotuloDia(i.dia);
-        ul = document.createElement("ul"); ul.className = "lista-videos";
-        lista.append(h, ul);
-      }
-      const li = document.createElement("li"), b = document.createElement("button");
-      b.type = "button"; b.dataset.nome = i.nome; b.setAttribute("aria-current", String(i.nome === videoAtual));
-      const desc = descricao(i);
-      b.innerHTML = `<span>${icone(i)} ${i.hora} · ${desc}</span><span class="mb">${i.mb} MB</span>`;
-      b.addEventListener("click", () => abrirVideo(i));
-      li.appendChild(b); ul.appendChild(li);
+      if (!porDia.has(i.dia)) porDia.set(i.dia, []);
+      porDia.get(i.dia).push(i);
     }
+    let primeiro = true;
+    for (const [dia, doDia] of porDia) {
+      if (!diasAbertos.has(dia) && !diasFechados.has(dia) && primeiro) diasAbertos.add(dia);
+      primeiro = false;
+      const bloco = document.createElement("details");
+      bloco.className = "dia"; bloco.open = diasAbertos.has(dia);
+      const resumo = document.createElement("summary");
+      const nCachorro = doDia.filter(i => i.cachorro).length, nPessoa = doDia.filter(i => i.pessoa).length;
+      const extras = [nCachorro ? `🐶 ${nCachorro}` : "", nPessoa ? `🧑 ${nPessoa}` : ""].filter(Boolean).join(" · ");
+      resumo.innerHTML = `<span>${rotuloDia(dia)}</span><span class="conta">${doDia.length} vídeo${doDia.length === 1 ? "" : "s"}${extras ? " · " + extras : ""}</span>`;
+      bloco.appendChild(resumo);
+      bloco.addEventListener("toggle", () => {
+        if (bloco.open) { diasAbertos.add(dia); diasFechados.delete(dia); }
+        else { diasAbertos.delete(dia); diasFechados.add(dia); }
+      });
+      const ul = document.createElement("ul"); ul.className = "lista-videos";
+      const limite = diasCompletos.has(dia) ? doDia.length : POR_DIA;
+      doDia.slice(0, limite).forEach(i => ul.appendChild(itemVideo(i)));
+      bloco.appendChild(ul);
+      if (doDia.length > limite) {
+        const mais = document.createElement("button");
+        mais.type = "button"; mais.className = "botao-sec mais-videos";
+        mais.textContent = `Mostrar mais ${doDia.length - limite}`;
+        mais.addEventListener("click", () => {
+          diasCompletos.add(dia);
+          doDia.slice(limite).forEach(i => ul.appendChild(itemVideo(i)));
+          mais.remove();
+        });
+        bloco.appendChild(mais);
+      }
+      lista.appendChild(bloco);
+    }
+  }
+  function itemVideo(i) {
+    const li = document.createElement("li"), b = document.createElement("button");
+    b.type = "button"; b.dataset.nome = i.nome; b.setAttribute("aria-current", String(i.nome === videoAtual));
+    b.innerHTML = `<span>${icone(i)} ${i.hora} · ${descricao(i)}</span><span class="mb">${i.mb} MB</span>`;
+    b.addEventListener("click", () => abrirVideo(i));
+    li.appendChild(b);
+    return li;
   }
   document.querySelectorAll("[data-filtro]").forEach(b => b.addEventListener("click", () => {
     document.querySelectorAll("[data-filtro]").forEach(o => o.setAttribute("aria-pressed", String(o === b)));
