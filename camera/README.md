@@ -330,8 +330,7 @@ Ajustes em `config.json`, seção `"seguir"`:
 - `"passos_por_largura"`: quantos passos andam uma largura de imagem; o padrão é 1/4 do giro;
 - `"zona_morta"`;
 - `"seguir_vertical"`;
-- `"inverter_horizontal"`;
-- `"minutos_para_voltar"`.
+- `"inverter_horizontal"`.
 
 ## Bateria do S20 FE e ligar sozinha
 
