@@ -1,0 +1,92 @@
+# Contexto do projeto (para continuar em outra conversa)
+
+Projeto pessoal: substituir o app Yoosee (cheio de propaganda) por uma central própria
+para ver e gravar as cachorrinhas em casa. O usuário não é programador: fala português,
+roda os comandos no Termux seguindo passo a passo e manda os logs/prints. As respostas
+devem ser em português simples, com comandos prontos para copiar.
+
+Repositório: `wildermatins/Will`, branch `claude/camera-app-improvements-9t8nte` (é a única
+branch, então não há PR). Tudo fica na pasta `camera/`. O `README.md` explica cada parte.
+
+## Equipamentos e rede
+
+- **Câmera:** Yoosee KAP-S069 (marca "Technology IPC"), firmware 37.00.14. Motor
+  horizontal e vertical. Está no **IP 192.168.0.116**, por cabo. O usuário pensa em
+  mudá-la de lugar via Wi-Fi: o IP mudaria (`python central.py --reconfigurar`) e seria
+  preciso calibrar a ronda de novo e marcar os pontos outra vez.
+- **Central:** Samsung Galaxy S20 FE, IP 192.168.0.117, rodando tudo no **Termux**. O
+  cabo não carrega: só carrega por indução e às vezes a carga para. Foram sugeridos
+  "Proteger bateria" e desligar o carregamento sem fio rápido. O app Termux:API
+  (bateria) e o Termux:Boot (`iniciar_no_boot.sh`) talvez ainda não estejam instalados.
+- **Rede:** roteador Vivo e mais 2 roteadores (rede 192.168.0.x). O S20 FE às vezes perde
+  o Wi-Fi ("network is unreachable") e há perdas de pacotes RTP.
+- **Tablet Lenovo Yoga 10** (Android 4.4): não serve, porque o Termux não roda nele.
+- Acesso de fora de casa pelo **Tailscale**. A Tatiana pode acessar por compartilhamento
+  do S20 FE no Tailscale. Foi oferecido um "modo visitante" (só ver), ainda não feito.
+
+## O que se sabe da câmera (descoberto em testes)
+
+- Vídeo: `rtsp://admin:SENHA@IP:554/onvif1` (H264 2304x1296 + áudio PCMA) e `/onvif2`
+  (640x360). Precisa da opção **"Conexão NVR"** ligada no Yoosee, com senha própria. A
+  senha nunca vai para o GitHub: fica em `~/.camera-cachorrinhas/config.json` no S20 FE.
+  O usuário ainda deve trocar essa senha, porque ela foi escrita numa conversa.
+- **Só aceita UDP** no RTSP (`rtspTransport: tcp` derrubou o vídeo).
+- **Trava se receber varredura de portas** (conexões vazias), por isso o teste usa `--ip`.
+- ONVIF na porta 5000 (`/onvif/device_service`). Exige WS-Security até no
+  GetSystemDateAndTime. Não responde ao WS-Discovery. Não tem Profile G: as gravações do
+  cartão SD só aparecem pelo app Yoosee.
+- **Motor:** cada ContinuousMove anda **um passo fixo** (~4°), até o "contínuo". A câmera
+  demora **~0,7 s para responder** e atende **um comando por vez**. O teste de velocidade
+  mostrou que não há como acelerar pela rede: o Yoosee usa protocolo próprio. São
+  **96 passos** de ponta a ponta (~360°). O ponto padrão e o trecho da ronda estão
+  marcados (trecho ~30–62). Ela não salva presets ONVIF.
+
+## Arquitetura (pasta camera/)
+
+- `central.py`: liga o MediaMTX (WebRTC/HLS/RTSP), o gravador, a IA, a ronda, o
+  Acompanhar, os avisos e a bateria, e serve o painel na porta 8080. Recusa abrir uma
+  segunda cópia. Mostra a hora local nos logs (o MediaMTX escreve em UTC no Android).
+  Avisa no painel quando um `git pull` exige reiniciar.
+- `painel.html`: imagem ao vivo, setas (toque = passos; segurar = gira até soltar),
+  quadrados da IA (verde pessoa / laranja cachorro), Gravações, Vídeos gravados (por dia,
+  que abre e fecha), Acompanhar, Ronda, Avisos.
+- `gravador.py`: memória curta em pedaços de 10 s; detector de movimento (160x90, 2 fps);
+  IA durante o movimento (e ao vivo com o painel aberto); monta o MP4
+  `_cachorro/_pessoa/_movimento`; envia ao Drive pelo **rclone** (chave própria, escopo
+  `drive.file`, pasta `Cachorrinhas/AAAA-MM-DD`, 14 dias); guarda uma cópia de 3 dias no
+  celular para o painel. Atenção: o Python do Termux não tem `os.link`.
+- `ia.py`: YOLOX-Nano (Apache-2.0, ONNX Runtime) com pessoa, cachorro e gato. O modelo é
+  conferido por SHA-256.
+- `ronda.py`: calibração pelas pontas (pela mudança da imagem), ronda a cada 3 h (8h–21h)
+  só no trecho marcado, acerto da contagem às 4h, volta ao ponto padrão após 3 min parada
+  (desfaz a inclinação; não volta se o Acompanhar estiver vendo o alvo), teste de
+  velocidade do motor.
+- `seguir.py` (Acompanhar): gira em saltos atrás de cachorro ou pessoa, sem sair do
+  trecho. Pausa 2 min quando alguém usa as setas.
+- `avisos.py`: ntfy (começa desligado). Tipos: movimento/cachorro, pessoa, sem movimento,
+  problemas (câmera, Drive, bateria).
+- `bateria.py`: Termux:API. `teste_camera.py`: diagnóstico. `controle_motor.py`: controle
+  pelo Termux. `configurar_drive.py`: chave própria do Drive.
+- O config salva só as escolhas do usuário (pontos, calibração, liga/desliga); o resto
+  segue o PADRAO do código.
+
+## Como trabalhar neste projeto
+
+- Não dá para acessar a câmera daqui: teste com **câmeras e servidores falsos** (mocks de
+  RTSP/ONVIF, MediaMTX falso, rclone falso, vídeos sintéticos com ffmpeg) antes de enviar,
+  e diga ao usuário o que foi e o que não foi testado na câmera real.
+- Depois de cada mudança: commit, push e passar ao usuário os comandos
+  `pkill -f central.py`, `cd ~/Will && git pull`, `cd camera && python central.py`.
+
+## Onde paramos / pendências
+
+1. **Reiniciar a câmera:** o usuário vai reiniciar para ver se o tempo de resposta do motor
+   (0,70 s) melhora. Depois: "Acertar contagem agora" (ou calibrar de novo) e rodar outra
+   vez o "Testar velocidade do motor". Se melhorar, fazer: botão "Reiniciar câmera" (ONVIF
+   SystemReboot), reencontrar a posição sozinho depois de um reinício (a câmera gira para
+   se calibrar ao ligar) e reinício automático semanal de madrugada.
+2. Feedback do Acompanhar na câmera real: direção certa? Passa do ponto? Ajustar
+   `passos_por_largura` / `inverter_horizontal`.
+3. Confirmar Termux:API, Termux:Boot e as configurações de bateria.
+4. Mudança da câmera para Wi-Fi (quando acontecer).
+5. Opcional: "modo visitante" para a Tatiana.
