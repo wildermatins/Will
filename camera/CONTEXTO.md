@@ -101,11 +101,13 @@ branch, então não há PR). Tudo fica na pasta `camera/`. O `README.md` explica
 3. Confirmar Termux:API, Termux:Boot e as configurações de bateria.
 4. Mudança da câmera para Wi-Fi (quando acontecer).
 5. Opcional: "modo visitante" para a Tatiana.
-6. **Motor mais rápido:** o usuário acha o giro lento demais e perguntou sobre mexer no
-   firmware. Resposta: só como último recurso (abrir a câmera, adaptador serial, risco de
-   perder o motor/estragar; OpenIPC só se o chip for suportado). Antes, rodar
-   `testar_motor_rapido.py` (mede a ida extra da senha digest e a conexão aberta; testa
-   GetNodes, GetStatus, contínuo de 3 s, velocidade 0,2, 8 comandos seguidos,
-   RelativeMove 0,05/0,2 e AbsoluteMove) e mandar `teste_motor_rapido.txt`. Se a conexão
-   aberta ganhar tempo, levar para o `Motor`; se RelativeMove andar vários passos, usar
-   na ronda e no "ir para o ponto".
+6. **Motor mais rápido:** `testar_motor_rapido.py` rodado na câmera real (firmware
+   "Technology IPC 37.00.14"): a câmera **não exige senha** nos comandos ONVIF; conexão
+   aberta não ganha nada (0,62–0,88 s por comando de qualquer jeito); GetNodes e
+   GetStatus sem resposta (não informa posição); contínuo de 3 s = 1 passo só; velocidade
+   0,2 = não anda; RelativeMove recusado (AbsoluteMove não testado). 8 comandos
+   seguidos sem pausa = só 2–5 passos (perde comandos). Conclusão: **pelo ONVIF não dá
+   para acelerar**. Próximo: perguntar se o app Yoosee gira mais rápido; se sim, capturar
+   o tráfego do app (PCAPdroid, sem root) ao segurar a seta e tentar repetir o comando
+   próprio do Yoosee. Firmware (OpenIPC) só como último recurso; alternativa: outra
+   câmera com ONVIF PTZ completo.
