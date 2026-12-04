@@ -535,8 +535,8 @@ def _escapar_xml(texto):
             .replace('"', "&quot;"))
 
 
-def soap(url, corpo, usuario=None, senha=None, diferenca_relogio=0.0):
-    """Envia um comando ONVIF. Retorna (status HTTP, XML da resposta ou None)."""
+def montar_envelope(corpo, usuario=None, senha=None, diferenca_relogio=0.0):
+    """Monta o pedido ONVIF (com a senha WS-Security, se houver usuário)."""
     cabecalho = ""
     if usuario is not None:
         nonce = os.urandom(16)
@@ -545,9 +545,14 @@ def soap(url, corpo, usuario=None, senha=None, diferenca_relogio=0.0):
         digest = base64.b64encode(hashlib.sha1(nonce + criado.encode() + senha.encode()).digest()).decode()
         cabecalho = WSSE.format(usuario=_escapar_xml(usuario), digest=digest,
                                 nonce=base64.b64encode(nonce).decode(), criado=criado)
-    envelope = (f'<?xml version="1.0" encoding="UTF-8"?><s:Envelope {NAMESPACES_SOAP}>'
-                f"<s:Header>{cabecalho}</s:Header><s:Body>{corpo}</s:Body></s:Envelope>")
-    pedido = urllib.request.Request(url, data=envelope.encode(), method="POST",
+    return (f'<?xml version="1.0" encoding="UTF-8"?><s:Envelope {NAMESPACES_SOAP}>'
+            f"<s:Header>{cabecalho}</s:Header><s:Body>{corpo}</s:Body></s:Envelope>").encode()
+
+
+def soap(url, corpo, usuario=None, senha=None, diferenca_relogio=0.0):
+    """Envia um comando ONVIF. Retorna (status HTTP, XML da resposta ou None)."""
+    envelope = montar_envelope(corpo, usuario, senha, diferenca_relogio)
+    pedido = urllib.request.Request(url, data=envelope, method="POST",
                                     headers={"Content-Type": "application/soap+xml; charset=utf-8"})
     manipuladores = [urllib.request.ProxyHandler({})]  # a câmera está na rede local: nunca usar proxy
     if usuario is not None:

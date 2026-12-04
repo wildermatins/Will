@@ -399,6 +399,22 @@ Para desligar, use **Quadrados: Não** no painel; a escolha fica salva no navega
   O resultado vale para o painel, a ronda e o Acompanhar. Faça o teste de dia, com a sala
   clara.
 
+### Procurar um jeito mais rápido (teste sem mexer no software da câmera)
+
+`testar_motor_rapido.py` mede quanto da demora de cada comando é nossa (senha pedida
+de novo e conexão nova a cada comando) e testa se um comando só consegue andar vários
+passos (contínuo mais longo, RelativeMove, AbsoluteMove). Pare a central antes e fique
+olhando para a câmera: ela gira um pouco e o programa pergunta o que você viu.
+
+```
+pkill -f central.py
+cd ~/Will && git pull
+cd camera && python testar_motor_rapido.py
+cat ~/.camera-cachorrinhas/teste_motor_rapido.txt
+```
+
+Use `--sem-mexer` para fazer só a parte em que a câmera fica parada.
+
 ## Reiniciar a câmera
 
 O quadro **Câmera** do painel mostra quanto o motor demora para responder cada comando

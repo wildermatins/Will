@@ -101,3 +101,11 @@ branch, então não há PR). Tudo fica na pasta `camera/`. O `README.md` explica
 3. Confirmar Termux:API, Termux:Boot e as configurações de bateria.
 4. Mudança da câmera para Wi-Fi (quando acontecer).
 5. Opcional: "modo visitante" para a Tatiana.
+6. **Motor mais rápido:** o usuário acha o giro lento demais e perguntou sobre mexer no
+   firmware. Resposta: só como último recurso (abrir a câmera, adaptador serial, risco de
+   perder o motor/estragar; OpenIPC só se o chip for suportado). Antes, rodar
+   `testar_motor_rapido.py` (mede a ida extra da senha digest e a conexão aberta; testa
+   GetNodes, GetStatus, contínuo de 3 s, velocidade 0,2, 8 comandos seguidos,
+   RelativeMove 0,05/0,2 e AbsoluteMove) e mandar `teste_motor_rapido.txt`. Se a conexão
+   aberta ganhar tempo, levar para o `Motor`; se RelativeMove andar vários passos, usar
+   na ronda e no "ir para o ponto".
