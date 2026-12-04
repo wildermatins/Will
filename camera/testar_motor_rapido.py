@@ -73,11 +73,14 @@ class ConexaoAberta:
     """Fala com a câmera usando UMA conexão HTTP que fica aberta, e guarda o pedido
     de senha (digest) para não precisar de uma ida e volta a mais em cada comando."""
 
-    def __init__(self, url, usuario, senha, diferenca_relogio=0.0):
+    def __init__(self, url, usuario, senha, diferenca_relogio=0.0, senha_no_comando=True):
         partes = urllib.parse.urlsplit(url)
         self.host, self.porta = partes.hostname, partes.port or 80
         self.caminho = partes.path or "/"
         self.usuario, self.senha = usuario, senha
+        # Esta câmera aceita comandos sem a senha dentro do envelope (WS-Security):
+        # nesse caso o envelope vai sem ela; a senha só é usada se a câmera pedir (HTTP 401).
+        self.senha_no_comando = senha_no_comando
         self.diferenca_relogio = diferenca_relogio
         self.desafios = None
         self.conexao = None
@@ -90,6 +93,8 @@ class ConexaoAberta:
             self.reconexoes += 1
 
     def _envelope(self, corpo):
+        if not self.senha_no_comando:
+            return montar_envelope(corpo)
         return montar_envelope(corpo, self.usuario, self.senha, self.diferenca_relogio)
 
     def _post(self, dados, autorizacao):
@@ -156,11 +161,12 @@ def pede_senha_http(url):
 
 
 class Testes:
-    def __init__(self, cam, url_ptz, perfil):
+    def __init__(self, cam, url_ptz, perfil, senha):
         self.cam = cam
         self.url = url_ptz
         self.perfil = _escapar_xml(perfil or "")
-        self.aberta = ConexaoAberta(url_ptz, cam.usuario, cam.senha, cam.diferenca_relogio)
+        self.aberta = ConexaoAberta(url_ptz, cam.usuario, cam.senha or senha, cam.diferenca_relogio,
+                                    senha_no_comando=cam.senha is not None)
         self.tem_posicao = False
 
     # ---- comandos ----
@@ -208,7 +214,7 @@ class Testes:
         if senha_http:
             registrar("A câmera pede senha HTTP (digest): o jeito atual faz 2 pedidos por comando.")
         elif senha_http is False:
-            registrar("A câmera não pede senha HTTP extra (só a senha dentro do comando).")
+            registrar("A câmera não pede senha HTTP extra.")
         atual = [self.do_jeito_atual(self.parar())[1] for _ in range(REPETICOES)]
         self.aberta.idas = 0
         aberta = []
@@ -352,7 +358,8 @@ def main():
         print("A câmera não respondeu pelo ONVIF. Ela está ligada? A central está parada?")
         sys.exit(1)
     registrar(f"Câmera: {onvif.get('fabricante')} {onvif.get('modelo')} firmware {onvif.get('firmware')}")
-    t = Testes(cam, onvif["url_ptz"], onvif["perfil_ptz"])
+    registrar("A câmera " + ("exige" if cam.senha else "NÃO exige") + " a senha dentro dos comandos ONVIF.")
+    t = Testes(cam, onvif["url_ptz"], onvif["perfil_ptz"], cfg["senha"])
     try:
         t.tempos()
         tipos = t.nos()
