@@ -415,6 +415,21 @@ cat ~/.camera-cachorrinhas/teste_motor_rapido.txt
 
 Use `--sem-mexer` para fazer só a parte em que a câmera fica parada.
 
+### Copiar o comando do app Yoosee (que gira mais rápido)
+
+O app Yoosee não usa ONVIF: fala com a câmera numa "língua" própria. Para descobrir qual
+comando ele manda ao segurar a seta, grave a conversa do app com o **PCAPdroid** (Play
+Store, sem root) no formato PCAP e analise no Termux. O arquivo fica só no celular:
+
+```
+termux-setup-storage          # só na primeira vez
+cd ~/Will/camera && python analisar_captura.py ~/storage/downloads/NOME_DO_ARQUIVO.pcap
+```
+
+O programa lista as conversas do app (marca a que vai direto para a câmera) e mostra os
+tipos de pacote que o app mandou e em que segundos. `--fluxo N` detalha outra conversa
+da lista. Tudo fica também em `~/.camera-cachorrinhas/captura_detalhada.txt`.
+
 ## Reiniciar a câmera
 
 O quadro **Câmera** do painel mostra quanto o motor demora para responder cada comando

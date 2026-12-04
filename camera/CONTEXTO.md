@@ -111,3 +111,7 @@ branch, então não há PR). Tudo fica na pasta `camera/`. O `README.md` explica
    o tráfego do app (PCAPdroid, sem root) ao segurar a seta e tentar repetir o comando
    próprio do Yoosee. Firmware (OpenIPC) só como último recurso; alternativa: outra
    câmera com ONVIF PTZ completo.
+   O usuário confirmou que **no app Yoosee o giro é bem mais rápido** e escolheu esse
+   caminho. Feito `analisar_captura.py` (lê pcap/pcapng do PCAPdroid no Termux, lista
+   fluxos, marca o da câmera, agrupa os pacotes enviados por tipo e por rajada). Aguardando
+   a captura: segurar direita, esperar, segurar esquerda, esperar, tocar uma vez.
