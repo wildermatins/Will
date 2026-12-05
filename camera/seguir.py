@@ -41,7 +41,8 @@ PADRAO = {
     "faltas_para_procurar": 2,       # a IA precisa não ver o alvo em 2 imagens seguidas
     "segundos_para_procurar": 15,    # lado/sentido do alvo valem por esse tempo
     "segundos_procura_max": 60,
-    "segundos_ia_rapida": 10,        # depois de ver o alvo, a IA olha 2-3 vezes por segundo
+    "segundos_ia_rapida": 10,        # depois de ver o alvo, a IA olha mais vezes por esse tempo
+    "intervalo_ia_rapida": 0.9,      # ...uma vez a cada 0,9 s (mais que isso pesa no celular)
 }
 GUARDAR = ("ativo", "alvo", "procurar")
 ALVOS = ("cachorro", "pessoa", "ambos")
@@ -222,7 +223,7 @@ class Seguidor:
                 n = min(c["passos_por_conferida"], abs(limite - r.posicao))
                 if n <= 0:
                     break
-                g.pedir_ia_ao_vivo(3)
+                g.pedir_ia_ao_vivo(3, c["intervalo_ia_rapida"])
                 g.ignorar_movimento(n * spp + c["segundos_imagem"] + 2, manter_gravacao=True)
                 self.motor.passos(direcao, 0, n, intervalo=spp)
                 r.registrar_movimento(direcao * n)
@@ -234,7 +235,7 @@ class Seguidor:
                 # a imagem chega atrasada: confere mais um pouco antes de desistir
                 espera = time.time() + c["segundos_imagem"]
                 while time.time() < espera and not achou:
-                    g.pedir_ia_ao_vivo(3)
+                    g.pedir_ia_ao_vivo(3, c["intervalo_ia_rapida"])
                     time.sleep(0.2)
                     achou = self._viu_alvo_desde(inicio)
             g.ignorar_movimento(c["segundos_imagem"] + 2, manter_gravacao=True)
@@ -282,7 +283,7 @@ class Seguidor:
         if alvo:
             self.ultimo_alvo = max(self.ultimo_alvo, hora)
         if self.ultimo_alvo and agora - self.ultimo_alvo < c["segundos_ia_rapida"]:
-            g.pedir_ia_ao_vivo(3)   # alvo à vista: a IA olha mais vezes para não perdê-lo
+            g.pedir_ia_ao_vivo(3, c["intervalo_ia_rapida"])   # alvo à vista: não perdê-lo
 
         # Só usa imagens novas, de depois que a câmera parou do último giro.
         if hora <= self.deteccao_usada or hora < self.fim_ultimo_giro + c["segundos_imagem"]:

@@ -114,6 +114,7 @@ class Gravador:
         self.ultima_pessoa = None       # hora em que a IA viu pessoa pela última vez
         self.ultimas_deteccoes = (0.0, [], (LARGURA_IA, ALTURA_IA))  # (hora, achados, tamanho) p/ acompanhar
         self.ao_vivo_ate = 0.0
+        self.intervalo_ao_vivo = 0.4
         self.manter_evento_ate = 0.0    # o Acompanhar está girando: não encerra o vídeo nesse tempo          # painel aberto com os quadrados: a IA olha mesmo sem movimento
         self.videos_pessoa_hoje = collections.Counter()
         self.videos_cachorro_hoje = collections.Counter()
@@ -305,9 +306,13 @@ class Gravador:
 
     # ------------------------------------------------------------------ IA
 
-    def pedir_ia_ao_vivo(self, segundos=6):
-        """O painel está mostrando os quadrados: mantém a IA olhando por mais alguns segundos."""
-        self.ao_vivo_ate = time.time() + segundos
+    def pedir_ia_ao_vivo(self, segundos=6, intervalo=0.4):
+        """O painel está mostrando os quadrados (ou o Acompanhar está seguindo alguém): mantém a
+        IA olhando por mais alguns segundos, uma vez a cada 'intervalo' segundos."""
+        agora = time.time()
+        if agora >= self.ao_vivo_ate or intervalo < self.intervalo_ao_vivo:
+            self.intervalo_ao_vivo = intervalo
+        self.ao_vivo_ate = max(self.ao_vivo_ate, agora + segundos)
 
     def _talvez_analisar_ia(self, agora):
         ev = self.evento
@@ -315,7 +320,7 @@ class Gravador:
         if (not ev and not ao_vivo) or self.quadro_rgb is None:
             return
         if ao_vivo:
-            intervalo = 0.4  # o detector entrega 2 imagens por segundo
+            intervalo = self.intervalo_ao_vivo  # o detector entrega 2 imagens por segundo
         else:
             intervalo = self.cfg["segundos_entre_ia"] * (5 if ev.get("cachorro") else 1)
         if agora - self.ultima_ia < intervalo:
