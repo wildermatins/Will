@@ -98,6 +98,11 @@ branch, então não há PR). Tudo fica na pasta `camera/`. O `README.md` explica
    motor" de novo.
 2. Feedback do Acompanhar na câmera real: direção certa? Passa do ponto? Ajustar
    `passos_por_largura` / `inverter_horizontal`.
+   Novo (testado só em simulação): **procurar** — o alvo sai da imagem → continua girando
+   para o lado dele (borda de saída ou direção do rastro), 2 passos por conferida, até
+   reencontrar ou o fim do trecho; precisa de 2 imagens seguidas sem o alvo; IA ao vivo por
+   10 s depois de ver o alvo; seta interrompe (central espera a trava até 4 s). Confirmar na
+   câmera real e mandar as linhas `[acompanhar]`.
 3. Confirmar Termux:API, Termux:Boot e as configurações de bateria.
 4. Mudança da câmera para Wi-Fi (quando acontecer).
 5. Opcional: "modo visitante" para a Tatiana.

@@ -328,11 +328,21 @@ na direção dele, espera a imagem nova e confere de novo. Ela segue em saltos, 
 trecho da ronda e não volta ao ponto padrão enquanto estiver vendo o alvo. Quando você
 usa as setas do painel, ela pausa por 2 minutos.
 
+**Quando sair da imagem → Continuar procurando** (ligado de início): se o alvo sai da
+imagem mais rápido do que o motor consegue acompanhar, a câmera continua girando para o lado
+em que ele foi (pela borda por onde saiu ou pela direção em que andava), conferindo a IA a
+cada 2 passos, até reencontrá-lo ou chegar ao fim do trecho da ronda. Ela só começa a
+procurar depois de 2 imagens seguidas sem o alvo e não procura de novo até rever o alvo.
+Apertar uma seta interrompe a procura. Logo depois de ver o alvo, a IA olha 2 a 3 vezes por
+segundo, para não perdê-lo. No Termux aparecem linhas como
+`[acompanhar] cachorro saiu da imagem: procurando →` e `reencontrou cachorro depois de 8 passos →`.
+
 Ajustes em `config.json`, seção `"seguir"`:
 - `"passos_por_largura"`: quantos passos andam uma largura de imagem; o padrão é 1/4 do giro;
 - `"zona_morta"`;
 - `"seguir_vertical"`;
-- `"inverter_horizontal"`.
+- `"inverter_horizontal"`;
+- `"procurar"` (true/false), `"passos_por_conferida"` (2), `"segundos_procura_max"` (60).
 
 ## Bateria do S20 FE e ligar sozinha
 

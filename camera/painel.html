@@ -253,13 +253,22 @@
         <button type="button" data-alvo="ambos" aria-pressed="true">Ambos</button>
       </div>
     </div>
+    <div style="margin:0 0 10px">
+      <span class="rotulo">Quando sair da imagem</span>
+      <div class="grupo" role="group" aria-label="Quando o alvo sair da imagem">
+        <button type="button" data-procurar="true" aria-pressed="true">Continuar procurando</button>
+        <button type="button" data-procurar="false" aria-pressed="false">Parar</button>
+      </div>
+    </div>
     <dl class="dados">
       <dt>Agora</dt><dd id="seguir-agora">—</dd>
       <dt>Último giro</dt><dd id="seguir-ultimo">—</dd>
     </dl>
     <p class="dica" style="margin:10px 0 0">Quando a IA vê o alvo fora do centro, a câmera gira alguns passos e confere
       de novo (segue em saltos). Cachorro tem prioridade e ela nunca sai do trecho da ronda. Enquanto estiver vendo
-      o alvo, a câmera não volta ao ponto padrão. Se você mexer nas setas, ela pausa por 2 min.</p>
+      o alvo, a câmera não volta ao ponto padrão. Se o alvo sair da imagem mais rápido que o motor, ela continua
+      girando para o lado em que ele foi até reencontrá-lo ou chegar ao fim do trecho. Se você mexer nas setas, ela
+      pausa por 2 min.</p>
   </section>
 
   <section class="cartao" aria-labelledby="titulo-ronda" id="cartao-ronda" hidden>
@@ -651,6 +660,7 @@
     sChave.setAttribute("aria-pressed", String(sg.ativo));
     sChave.textContent = sg.ativo ? "Acompanhar ligado" : "Acompanhar desligado";
     document.querySelectorAll("[data-alvo]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.alvo === sg.alvo)));
+    document.querySelectorAll("[data-procurar]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.procurar === String(sg.procurar !== false))));
     document.getElementById("seguir-agora").textContent = sg.situacao;
     const u = sg.ultimo_giro;
     document.getElementById("seguir-ultimo").textContent = u ? `${u.hora} · ${u.alvo} · ${u.passos} passo${u.passos > 1 ? "s" : ""} ${u.direcao}` : "nenhum ainda";
@@ -664,6 +674,7 @@
   }
   sChave.addEventListener("click", () => enviarSeguir({ ativo: sChave.getAttribute("aria-pressed") !== "true" }));
   document.querySelectorAll("[data-alvo]").forEach(b => b.addEventListener("click", () => enviarSeguir({ alvo: b.dataset.alvo })));
+  document.querySelectorAll("[data-procurar]").forEach(b => b.addEventListener("click", () => enviarSeguir({ procurar: b.dataset.procurar === "true" })));
 
   let filtroVideos = "todos", videoAtual = null, ultimaListaVideos = "";
   const POR_DIA = 6;

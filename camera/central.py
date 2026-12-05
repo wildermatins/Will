@@ -459,12 +459,17 @@ class Painel(BaseHTTPRequestHandler):
                 direcao = DIRECOES[pedido.get("dir")]
             except (ValueError, KeyError, TypeError, AttributeError):
                 return self._json(400, {"erro": "pedido inválido"})
+            procurando = bool(Estado.seguidor and Estado.seguidor.procura)
+            if procurando:  # o Acompanhar está procurando o alvo: a seta tem prioridade
+                Estado.seguidor.pausar_por_mexida_manual()
             with Segurar.trava:
                 if Segurar.rodando:  # renovação enquanto o dedo continua na seta
                     if direcao == Segurar.direcao:
                         Segurar.ate = time.time() + 0.8
                     return self._json(200, {"ok": True})
-                if not Estado.trava_motor.acquire(blocking=False):
+                pegou = (Estado.trava_motor.acquire(timeout=4) if procurando
+                         else Estado.trava_motor.acquire(blocking=False))
+                if not pegou:
                     return self._json(409, {"erro": "a câmera está ocupada"})
                 Segurar.direcao, Segurar.ate, Segurar.rodando = direcao, time.time() + 0.8, True
             threading.Thread(target=segurar_em_segundo_plano, daemon=True).start()
@@ -529,7 +534,12 @@ class Painel(BaseHTTPRequestHandler):
             return self._json(400, {"erro": "pedido inválido"})
         if Estado.motor is None:
             return self._json(503, {"erro": "motor não conectado"})
-        if not Estado.trava_motor.acquire(blocking=False):
+        pegou = Estado.trava_motor.acquire(blocking=False)
+        if not pegou and Estado.seguidor and Estado.seguidor.procura:
+            # o Acompanhar está procurando o alvo: a seta tem prioridade, ele para e solta a câmera
+            Estado.seguidor.pausar_por_mexida_manual()
+            pegou = Estado.trava_motor.acquire(timeout=4)
+        if not pegou:
             if Estado.ronda and Estado.ronda.fazendo:
                 ocupada = {"calibrando": "calibrando", "ronda": "fazendo a ronda",
                            "indo": "indo para o ponto padrão", "testando": "testando a velocidade",
