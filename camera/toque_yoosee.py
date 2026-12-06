@@ -399,5 +399,27 @@ def medir_velocidade(toque, ronda, onvif, log=print):
     return spp if 0.01 <= spp <= 1.0 else None
 
 
+def conferir():
+    """Mostra o que a central enxerga: o Yoosee está aberto? Por que não?"""
+    print("Quando apertar Enter, abra o Yoosee na imagem da câmera e espere 15 segundos.")
+    input("Pronto? Enter... ")
+    for i in range(15, 0, -1):
+        print(f"\r  conferindo em {i:2d} s ", end="", flush=True)
+        time.sleep(1)
+    print()
+    t = Toque(log=print)
+    ok = t.pronto()
+    saida = adb("shell", "dumpsys power | grep -m1 mWakefulness=; "
+                         "dumpsys window | grep -m1 mCurrentFocus", timeout=5)
+    print(f"Resultado: {'PRONTO' if ok else 'não'} ({t.motivo})")
+    print(f"Velocidade medida: {t.segundos_por_passo or 'ainda não'}")
+    print(f"Rotação agora: {rotacao_agora()}  (quando ensinou: {t.cfg.get('direita', {}).get('rotacao')})")
+    print("O celular respondeu:")
+    print(saida.strip() or "(nada)")
+    return 0
+
+
 if __name__ == "__main__":
-    sys.exit(testar() if "--testar" in sys.argv else ensinar())
+    if "--testar" in sys.argv:
+        sys.exit(testar())
+    sys.exit(conferir() if "--conferir" in sys.argv else ensinar())

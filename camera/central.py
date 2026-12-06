@@ -327,11 +327,16 @@ def segurar_em_segundo_plano():
 def cuidar_do_giro_rapido():
     """Confere de tempos em tempos se o Yoosee está aberto (para o painel mostrar) e, na
     primeira vez que estiver, mede quantos passos o giro pelo Yoosee anda por segundo."""
-    toque, falhas = Estado.toque, 0
+    toque, falhas, ultimo_motivo = Estado.toque, 0, None
     while True:
         time.sleep(5)
         try:
-            if not toque.pronto() or toque.segundos_por_passo or falhas >= 3:
+            pronto = toque.pronto()
+            if toque.motivo != ultimo_motivo:   # conta no Termux quando muda (rápido/lento e por quê)
+                ultimo_motivo = toque.motivo
+                toque.log("[giro rápido] " + ("ligado: o Yoosee está aberto" if pronto
+                                               else f"desligado: {toque.motivo}"))
+            if not pronto or toque.segundos_por_passo or falhas >= 3:
                 continue
             ronda = Estado.ronda
             if not ronda or not ronda.calibrada() or ronda.fazendo:
