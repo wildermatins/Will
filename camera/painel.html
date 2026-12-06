@@ -818,12 +818,19 @@
       if (e.portas) portas = e.portas;
       statusEl.className = "ok";
       let textoStatus = `câmera ${e.ip_camera}`;
+      statusEl.title = "";
       const bat = e.bateria;
       if (bat && bat.disponivel) {
         textoStatus += ` · 🔋 ${bat.percentual}%${bat.carregando ? " ⚡" : ""}`;
         statusEl.title = `Bateria do S20 FE: ${bat.percentual}%, ${bat.carregando ? "carregando (" + bat.fonte + ")" : "sem carregar"}` +
           (bat.temperatura != null ? `, ${bat.temperatura.toFixed(0)} °C` : "");
         if (!bat.carregando && bat.percentual < 90) statusEl.className = "erro";
+      }
+      const gr = e.giro_rapido;
+      if (gr && gr.ensinado) {
+        textoStatus += gr.ativo ? " · giro rápido ✓" : " · giro lento";
+        statusEl.title = (statusEl.title ? statusEl.title + "\n" : "") +
+          (gr.ativo ? `Giro rápido pelo app Yoosee (${gr.passos_por_segundo} passos/s)` : `Giro lento: ${gr.motivo}`);
       }
       statusTexto.textContent = textoStatus;
       botoesMotor.forEach(b => b.disabled = !e.motor);

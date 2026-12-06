@@ -39,6 +39,7 @@ from gravador import Gravador
 from reinicio import Reinicio
 from ronda import Ronda
 from seguir import Seguidor
+from toque_yoosee import MotorRapido, Toque, medir_velocidade
 from teste_camera import descobrir_ip_local, rtsp_describe, testar_onvif
 
 AQUI = os.path.dirname(os.path.abspath(__file__))
@@ -210,6 +211,7 @@ class Estado:
     seguidor = None
     bateria = None
     reinicio = None
+    toque = None      # giro rápido pelo app Yoosee (toque_yoosee.py)
     cfg = None
     trava_config = threading.Lock()
     painel_html = b""
@@ -273,7 +275,17 @@ def segurar_em_segundo_plano():
         if Estado.seguidor:
             Estado.seguidor.pausar_por_mexida_manual()
         passos_por_segundo = modo_continuo_vale_a_pena()
-        if passos_por_segundo:
+        toque = Estado.toque
+        if dx and not dy and toque and toque.usar():
+            # pelo app Yoosee: aperta a seta em pedaços curtos enquanto o dedo está no painel
+            segurado = 0.0
+            while time.time() < Segurar.ate and segurado < 20:
+                if Estado.gravador:
+                    Estado.gravador.ignorar_movimento(5)
+                toque.segurar(dx, 0.4)
+                segurado += 0.4
+            andou = round(segurado / toque.segundos_por_passo)
+        elif passos_por_segundo:
             inicio = time.time()
             Estado.motor.comecar_continuo(dx, dy, limite=12)
             while time.time() < Segurar.ate and time.time() - inicio < 10:
@@ -310,6 +322,41 @@ def segurar_em_segundo_plano():
             Estado.ronda.registrar_inclinacao(dy * andou)
         Segurar.rodando = False
         Estado.trava_motor.release()
+
+
+def cuidar_do_giro_rapido():
+    """Confere de tempos em tempos se o Yoosee está aberto (para o painel mostrar) e, na
+    primeira vez que estiver, mede quantos passos o giro pelo Yoosee anda por segundo."""
+    toque, falhas = Estado.toque, 0
+    while True:
+        time.sleep(5)
+        try:
+            if not toque.pronto() or toque.segundos_por_passo or falhas >= 3:
+                continue
+            ronda = Estado.ronda
+            if not ronda or not ronda.calibrada() or ronda.fazendo:
+                continue
+            if Estado.seguidor and Estado.seguidor.procura:
+                continue
+            if not Estado.trava_motor.acquire(blocking=False):
+                continue
+            try:
+                toque.log("[giro rápido] Yoosee aberto: medindo a velocidade do giro (uns 20 s)")
+                spp = medir_velocidade(toque, ronda, Estado.motor.onvif, log=toque.log)
+            finally:
+                Estado.trava_motor.release()
+            if spp:
+                toque.guardar_velocidade(spp)
+                toque.log(f"[giro rápido] pronto: {1 / spp:.1f} passos por segundo "
+                          f"(antes: {1 / segundos_por_passo():.1f}). Setas, ronda e Acompanhar usam o Yoosee.")
+            else:
+                falhas += 1
+                toque.log("[giro rápido] não consegui medir (imagem escura ou parede lisa?); "
+                          "tento de novo daqui a pouco")
+                time.sleep(120)
+        except Exception as e:
+            toque.log(f"[giro rápido] erro: {e}")
+            time.sleep(60)
 
 
 def mover_em_segundo_plano(dx, dy, quantidade):
@@ -419,6 +466,7 @@ class Painel(BaseHTTPRequestHandler):
             self._json(200, {
                 "motor": Estado.motor is not None,
                 "motor_ocupado": Estado.trava_motor.locked(),
+                "giro_rapido": Estado.toque.estado() if Estado.toque else None,
                 "ip_central": Estado.ip_central,
                 "ip_tailscale": Estado.ip_tailscale,
                 "ip_camera": Estado.ip_camera,
@@ -644,8 +692,12 @@ def main():
     onvif = testar_onvif(cfg["ip"], [554, 5000], [], cfg["usuario"], [(cfg["senha"], "digitada")],
                          permitir_senha=True)
     if onvif.get("_cam") is not None and onvif["ptz"]:
-        Estado.motor = Motor(onvif["_cam"], onvif["url_ptz"], onvif["perfil_ptz"])
+        Estado.toque = Toque(log=registrar())
+        Estado.motor = MotorRapido(Motor(onvif["_cam"], onvif["url_ptz"], onvif["perfil_ptz"]), Estado.toque)
         print("Motor conectado.")
+        if Estado.toque.ensinado():
+            print("Giro rápido pelo app Yoosee: ligado quando o Yoosee estiver aberto na tela.")
+            threading.Thread(target=cuidar_do_giro_rapido, daemon=True).start()
         if Estado.gravador:
             Estado.ronda = Ronda(cfg.get("ronda"), Estado.motor, Estado.gravador, Estado.trava_motor,
                                  lambda c: salvar_secao("ronda", c), log=registrar())

@@ -136,3 +136,12 @@ branch, então não há PR). Tudo fica na pasta `camera/`. O `README.md` explica
    gira tão rápido quanto no app (seta da direita em [744, 1627], tela em pé; o swipe de
    1 s leva 1,12 s). Próximo: levar para a central (setas, ronda, Acompanhar), com o
    S20 FE de tela sempre ligada e o Yoosee aberto; calibrar passos por segundo.
+   **Na central:** `MotorRapido` (toque_yoosee.py) embrulha o Motor; `passos()` horizontais
+   vão pelo Yoosee quando `Toque.usar()` (tela acesa, Yoosee em primeiro plano, mesma
+   rotação, velocidade medida); senão ONVIF. Seta segurada no painel: apertos de 0,4 s.
+   `cuidar_do_giro_rapido` (central) confere a cada 5 s e, na 1ª vez com o Yoosee aberto e
+   a ronda calibrada, mede segundos por passo (3 passos ONVIF vs 0,5 s de seta, comparando
+   o deslocamento da imagem) e guarda em toque_yoosee.json. O teste de velocidade da ronda
+   mede só o ONVIF. Painel: "giro rápido ✓ / giro lento" no status. Testado com simulador.
+   Próximo (pedido do usuário): acender a tela e abrir o Yoosee sozinho (aprender o toque
+   na câmera da lista).

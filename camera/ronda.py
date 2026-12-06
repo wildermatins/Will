@@ -413,6 +413,7 @@ class Ronda:
             if resposta is not None:
                 self.log(f"[ronda] a câmera demora {resposta:.2f}s para responder cada comando")
             resultados, n = [], 4
+            onvif = getattr(self.motor, "onvif", self.motor)   # mede o ONVIF, não o giro pelo Yoosee
             modos = [("normal", i) for i in INTERVALOS_TESTE]
             if hasattr(self.motor, "passos_em_rajada"):
                 modos += [("rajada", 0.3), ("rajada", 0.15)]
@@ -421,8 +422,8 @@ class Ronda:
                     ida = lambda: self.motor.passos_em_rajada(+1, 0, n, intervalo)  # noqa: E731
                     volta = lambda: self.motor.passos_em_rajada(-1, 0, n, intervalo)  # noqa: E731
                 else:
-                    ida = lambda: self.motor.passos(+1, 0, n, intervalo=intervalo)  # noqa: E731
-                    volta = lambda: self.motor.passos(-1, 0, n, intervalo=intervalo)  # noqa: E731
+                    ida = lambda: onvif.passos(+1, 0, n, intervalo=intervalo)  # noqa: E731
+                    volta = lambda: onvif.passos(-1, 0, n, intervalo=intervalo)  # noqa: E731
                 andou, duracao = self._medir(ida)
                 self._medir(volta)
                 resultados.append({"modo": modo, "intervalo": intervalo, "por_passo": round(andou / n, 2),

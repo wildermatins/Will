@@ -40,7 +40,7 @@ def conectado():
     return any(l.strip().endswith("device") for l in adb("devices").splitlines()[1:])
 
 
-def conectar():
+def conectar(perguntar=True):
     """Liga o adb ao próprio celular. O pareamento já foi feito pelo liberar_termux.sh."""
     if conectado():
         return True
@@ -54,7 +54,7 @@ def conectar():
     adb("connect", "127.0.0.1:5555")
     if conectado():
         return True
-    if sys.stdin.isatty():
+    if perguntar and sys.stdin.isatty():
         print("Não achei a porta sozinho. Abra Configurações > Opções do desenvolvedor >")
         print("Depuração sem fio (toque em cima do nome). Lá aparece 'Endereço IP e porta',")
         print("por exemplo 192.168.0.117:37123.")
@@ -262,6 +262,141 @@ def testar():
         time.sleep(3)
     print("\nPronto. Me conte: girou? Foi rápido como no app? Quanto girou em cada vez?")
     return 0
+
+
+# ---------------------------------------------------------------------------- para a central
+
+class Toque:
+    """Usado pela central: gira pelo app Yoosee quando ele está aberto na frente, com a tela
+    ligada. Senão, quem chama usa o jeito antigo (ONVIF)."""
+
+    def __init__(self, log=print):
+        self.log = log
+        self.trava = threading.Lock()
+        self._conferido = (0.0, False)        # (hora, pronto?)
+        self._sem_adb_ate = 0.0
+        self.motivo = "ainda não conferido"
+        try:
+            with open(ARQUIVO) as f:
+                self.cfg = json.load(f)
+        except (OSError, ValueError):
+            self.cfg = {}
+
+    def ensinado(self):
+        return "direita" in self.cfg and "esquerda" in self.cfg
+
+    @property
+    def segundos_por_passo(self):
+        return self.cfg.get("segundos_por_passo")
+
+    def guardar_velocidade(self, spp):
+        self.cfg["segundos_por_passo"] = round(spp, 4)
+        try:
+            with open(ARQUIVO, "w") as f:
+                json.dump(self.cfg, f, indent=2)
+        except OSError:
+            pass
+
+    def pronto(self):
+        """O Yoosee está na frente, com a tela ligada? (guarda a resposta por 2 s)"""
+        hora, ok = self._conferido
+        if time.time() - hora < 2:
+            return ok
+        ok = self._conferir()
+        self._conferido = (time.time(), ok)
+        return ok
+
+    def _conferir(self):
+        if not self.ensinado():
+            self.motivo = "setas do Yoosee não ensinadas (python toque_yoosee.py)"
+            return False
+        if time.time() < self._sem_adb_ate:
+            return False
+        if not conectado() and not conectar(perguntar=False):
+            self.motivo = "Depuração sem fio desligada"
+            self._sem_adb_ate = time.time() + 60   # não tenta de novo a todo instante
+            return False
+        saida = adb("shell", "dumpsys power | grep -m1 mWakefulness=; "
+                             "dumpsys window | grep -m1 mCurrentFocus", timeout=5)
+        if "Awake" not in saida:
+            self.motivo = "tela do S20 FE apagada"
+            return False
+        if not re.search(r"yoosee|gwell|jwkj", saida, re.I):
+            self.motivo = "app Yoosee não está aberto na frente"
+            return False
+        if rotacao_agora() != self.cfg["direita"].get("rotacao", 0):
+            self.motivo = "a tela do Yoosee está virada diferente de quando ensinou"
+            return False
+        self.motivo = "pronto"
+        return True
+
+    def estado(self):
+        """Para o painel (não consulta o celular; usa a última conferida)."""
+        pronto = self._conferido[1]
+        if pronto and not self.segundos_por_passo:
+            motivo = "Yoosee aberto; medindo a velocidade"
+        else:
+            motivo = self.motivo
+        return {"ensinado": self.ensinado(), "ativo": bool(pronto and self.segundos_por_passo),
+                "motivo": motivo,
+                "passos_por_segundo": round(1 / self.segundos_por_passo, 1) if self.segundos_por_passo else None}
+
+    def usar(self):
+        """Pode girar pelo Yoosee agora (pronto e com a velocidade já medida)?"""
+        return bool(self.segundos_por_passo) and self.pronto()
+
+    def segurar(self, dx, segundos):
+        with self.trava:
+            apertar(self.cfg["direita" if dx > 0 else "esquerda"], segundos)
+
+
+class MotorRapido:
+    """Embrulha o Motor (ONVIF): os giros para os lados vão pelo Yoosee quando dá."""
+
+    def __init__(self, motor, toque):
+        object.__setattr__(self, "onvif", motor)
+        object.__setattr__(self, "toque", toque)
+
+    def __getattr__(self, nome):
+        return getattr(self.onvif, nome)
+
+    def __setattr__(self, nome, valor):
+        setattr(self.onvif, nome, valor)   # ex.: ronda muda motor.rajada
+
+    def passos(self, dx, dy, quantidade, intervalo=0.5):
+        if dx and not dy and quantidade > 0 and self.toque.usar():
+            self.toque.segurar(dx, quantidade * self.toque.segundos_por_passo)
+            return quantidade
+        return self.onvif.passos(dx, dy, quantidade, intervalo=intervalo)
+
+
+def medir_velocidade(toque, ronda, onvif, log=print):
+    """Compara o quanto a imagem anda com 3 passos ONVIF e com meio segundo de seta no Yoosee.
+    Quem chama já segura a trava do motor. Devolve segundos por passo, ou None."""
+    c = ronda.cfg
+    spp_onvif, espera = c["segundos_por_passo"], c["segundos_imagem"]
+    segurado, medidas = 0.5, []
+    g = ronda.gravador
+    for lado in (+1, -1):
+        g.ignorar_movimento(60)
+        a = ronda._quadro_depois(time.time() + espera)[0]
+        onvif.passos(lado, 0, 3, intervalo=spp_onvif)
+        b = ronda._quadro_depois(time.time() + espera)[0]
+        por_passo = ronda.deslocamento_horizontal(a, b) * lado / 3
+        toque.segurar(-lado, segurado)
+        cc = ronda._quadro_depois(time.time() + espera)[0]
+        andou = ronda.deslocamento_horizontal(b, cc) * -lado
+        passos_toque = andou / por_passo if por_passo >= 1.5 else 0
+        ronda.registrar_movimento(round(3 * lado - passos_toque * lado))
+        log(f"[giro rápido] 3 passos = {por_passo * 3:.0f} pontos na imagem; "
+            f"{segurado} s no Yoosee = {andou:.0f} pontos ({passos_toque:.1f} passos)")
+        if passos_toque >= 1:
+            medidas.append(segurado / passos_toque)
+    g.ignorar_movimento(espera + 2)
+    if not medidas:
+        return None
+    spp = sum(medidas) / len(medidas)
+    return spp if 0.01 <= spp <= 1.0 else None
 
 
 if __name__ == "__main__":
