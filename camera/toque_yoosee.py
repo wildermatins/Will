@@ -108,7 +108,8 @@ def gravar_gestos(disp, segundos):
     """Grava os toques por alguns segundos. Devolve [(inicio, fim, [(x, y), ...]), ...]."""
     # "-tt" abre um terminal no celular: sem ele o getevent guarda as linhas e só
     # entrega no fim (aí não chega nada). Lê todos os aparelhos de toque, não só um.
-    proc = subprocess.Popen(["adb", "shell", "-tt", "getevent", "-lt"],
+    # stdin=DEVNULL: assim o adb não mexe no teclado do Termux (antes ele travava o Enter).
+    proc = subprocess.Popen(["adb", "shell", "-tt", "getevent", "-lt"], stdin=subprocess.DEVNULL,
                             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
     rotacoes = []          # (hora, rotação), para saber se o app estava deitado
     parar = threading.Event()
@@ -136,6 +137,8 @@ def gravar_gestos(disp, segundos):
     parar.set()
     proc.terminate()
     leitor.join(2)
+    if sys.stdin.isatty():
+        subprocess.run(["stty", "sane"], stderr=subprocess.DEVNULL)   # garante o teclado normal
 
     gestos, atual, x, y = [], None, None, None
     for hora, linha in linhas:
