@@ -70,9 +70,11 @@ class Seguidor:
         self.faltas = 0                 # imagens seguidas sem o alvo
         self.tinha_alvo = False         # a última imagem usada (antes das faltas) tinha o alvo
         self.fim_ultima_procura = 0.0
-        self.rastro = collections.deque(maxlen=6)   # (hora, posição do alvo em passos)
-        self.lado_saida = (0, 0.0)      # (lado, hora): alvo visto perto da borda
-        self.direcao_alvo = (0, 0.0)    # (sentido, hora): para onde o alvo estava andando
+        self.rastro = collections.deque(maxlen=6)   # (hora, posição do alvo na imagem, em passos)
+        # Pistas de para onde o alvo foi: (sentido, hora). Vale a mais recente.
+        self.lado_saida = (0, 0.0)      # alvo visto perto da borda
+        self.direcao_alvo = (0, 0.0)    # alvo andando na imagem (câmera parada)
+        self.direcao_giro = (0, 0.0)    # último giro do Acompanhar (foi para o lado do alvo)
 
     # ------------------------------------------------------------------ painel
 
@@ -159,28 +161,24 @@ class Seguidor:
     # ------------------------------------------------------------------ procurar
 
     def _anotar_direcao(self, hora, desvio_x, ppl):
-        """Guarda para que lado o alvo está indo e se está perto da borda da imagem."""
+        """Guarda para que lado o alvo está indo e se está perto da borda da imagem.
+        Só compara imagens com a câmera parada no mesmo lugar: a conta de passos por largura
+        é aproximada, e comparar antes/depois de um giro inventaria um movimento."""
         deslocamento = desvio_x * ppl * (-1 if self.cfg["inverter_horizontal"] else 1)  # em passos
-        sentido = 1 if deslocamento > 0 else -1
         if abs(desvio_x) > 0.25:
-            self.lado_saida = (sentido, hora)
-        r = self.ronda
-        if r is None or r.posicao is None:
-            return
-        x = r.posicao + deslocamento
+            self.lado_saida = (1 if deslocamento > 0 else -1, hora)
         for hora_antes, x_antes in reversed(self.rastro):
             if hora - hora_antes > 6:
                 break
-            if abs(x - x_antes) >= 1:
-                self.direcao_alvo = (1 if x > x_antes else -1, hora)
+            if abs(deslocamento - x_antes) >= 1:
+                self.direcao_alvo = (1 if deslocamento > x_antes else -1, hora)
                 break
-        self.rastro.append((hora, x))
+        self.rastro.append((hora, deslocamento))
 
     def _direcao_provavel(self, agora):
-        for sentido, hora in (self.lado_saida, self.direcao_alvo):
-            if sentido and agora - hora < self.cfg["segundos_para_procurar"]:
-                return sentido
-        return 0
+        pistas = [p for p in (self.lado_saida, self.direcao_alvo, self.direcao_giro)
+                  if p[0] and agora - p[1] < self.cfg["segundos_para_procurar"]]
+        return max(pistas, key=lambda p: p[1])[0] if pistas else 0
 
     def _talvez_procurar(self, agora):
         c, r = self.cfg, self.ronda
@@ -193,8 +191,16 @@ class Seguidor:
             return
         self.tinha_alvo = False
         direcao = self._direcao_provavel(agora)
-        if direcao:
-            self._procurar(direcao, getattr(self, "nome_alvo", "alvo"))
+        if not direcao:
+            return
+        trecho_inicio, trecho_fim = r.trecho()
+        if (r.posicao >= trecho_fim) if direcao > 0 else (r.posicao <= trecho_inicio):
+            nome = getattr(self, "nome_alvo", "alvo")
+            self.mensagem = f"{nome} saiu da imagem pelo fim do trecho"
+            self.log(f"[acompanhar] {nome} saiu da imagem, mas a câmera já está no fim do trecho "
+                     f"({'→' if direcao > 0 else '←'}): não procura")
+            return
+        self._procurar(direcao, getattr(self, "nome_alvo", "alvo"))
 
     def _procurar(self, direcao, nome):
         """Gira para o lado 'direcao' (+1 = passos crescentes) até a IA ver o alvo de novo
@@ -249,6 +255,7 @@ class Seguidor:
                 self.mensagem = f"não reencontrou {nome} ({motivo}, {andou} passos {seta})"
                 self.log(f"[acompanhar] não reencontrou {nome}: {motivo} depois de {andou} passos {seta}")
         finally:
+            self.rastro.clear()
             self.fim_ultimo_giro = self.fim_ultima_procura = time.time()
             self.faltas = 0
             self.procura = None
@@ -331,6 +338,8 @@ class Seguidor:
                 self.motor.passos(1 if passos_h > 0 else -1, 0, abs(passos_h), intervalo=spp)
                 if r is not None:
                     r.registrar_movimento(passos_h)
+                self.direcao_giro = (1 if passos_h > 0 else -1, time.time())
+                self.rastro.clear()   # a câmera mudou de lugar
             if passos_v:
                 self.motor.passos(0, 1 if passos_v > 0 else -1, abs(passos_v), intervalo=spp)
                 if r is not None:
