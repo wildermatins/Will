@@ -176,6 +176,11 @@ def iniciar_mediamtx(cfg, ips_central):
     if not programa:
         print("\nO MediaMTX não está instalado. Rode:  pkg install -y mediamtx")
         return None
+    # Se a central anterior foi morta pelo Android, o MediaMTX dela pode ter ficado rodando
+    # sozinho e segurando as portas ("address already in use"): fecha esse resto antes.
+    if shutil.which("pkill") and subprocess.run(["pkill", "-f", ARQ_MEDIAMTX]).returncode == 0:
+        print("Fechando o vídeo que tinha ficado aberto da vez anterior...")
+        time.sleep(2)
     salvar_privado(ARQ_MEDIAMTX, gerar_config_mediamtx(cfg, ips_central))
     proc = subprocess.Popen([programa, ARQ_MEDIAMTX], stdout=subprocess.PIPE,
                             stderr=subprocess.STDOUT, text=True, errors="replace")
