@@ -252,11 +252,46 @@ def descrever_fluxo(n, chave, itens, inicio, completo):
     return linhas
 
 
+def mostrar_tipo(ordem, numeros, fluxos_pedidos, ip_camera, tipo, inicio):
+    """Mostra inteiros os pacotes enviados de um tipo, e quais bytes mudam entre eles."""
+    comeco = bytes.fromhex(tipo.replace(" ", ""))
+    for chave, itens in ordem:
+        if fluxos_pedidos and numeros[chave] not in fluxos_pedidos:
+            continue
+        if not fluxos_pedidos and chave[2] != ip_camera:
+            continue
+        pacotes = [p for p, saindo in itens if saindo and p.dados.startswith(comeco)]
+        if not pacotes:
+            continue
+        print(f"--- Fluxo {numeros[chave]}: {len(pacotes)} pacotes enviados começando com {tipo} ---")
+        tamanho = max(len(p.dados) for p in pacotes)
+        muda = [i for i in range(tamanho)
+                if len({p.dados[i] if i < len(p.dados) else None for p in pacotes}) > 1]
+        modelo = " ".join(".." if i in muda else f"{pacotes[0].dados[i]:02x}"
+                          for i in range(len(pacotes[0].dados)))
+        print(f"Bytes que mudam (posições): {muda}")
+        print(f"Modelo (.. = muda):\n  {modelo}")
+        print("Pacotes (tempo, bytes que mudam):")
+        anterior = None
+        for p in pacotes:
+            variaveis = " ".join(f"{p.dados[i]:02x}" if i < len(p.dados) else "--" for i in muda)
+            if variaveis == anterior:
+                continue
+            anterior = variaveis
+            print(f"  {p.t - inicio:7.2f}  {variaveis}")
+        for g, grupo in enumerate(rajadas([(p, True) for p in pacotes], pausa=3), 1):
+            p = grupo[0][0]
+            print(f"Rajada {g} ({p.t - inicio:.1f} s a {grupo[-1][0].t - inicio:.1f} s, {len(grupo)} pacotes),"
+                  f" primeiro inteiro:\n  {p.dados.hex(' ')}")
+        print()
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("arquivo")
     parser.add_argument("--ip", help="IP da câmera (padrão: o do config.json)")
     parser.add_argument("--fluxo", type=int, action="append", help="mostra este fluxo da lista em detalhe")
+    parser.add_argument("--tipo", help='mostra inteiros os pacotes enviados que começam assim (ex.: "c0 10 02 0d")')
     args = parser.parse_args()
 
     ip_camera = args.ip
@@ -296,6 +331,10 @@ def main():
                      f"{len(rajadas(itens))} rajada(s){marca}")
     if len(ordem) > 25:
         saida.append(f"  ... e mais {len(ordem) - 25} fluxos pequenos")
+
+    if args.tipo:
+        mostrar_tipo(ordem, numeros, args.fluxo, ip_camera, args.tipo, inicio)
+        return
 
     escolhidos = []
     if args.fluxo:
