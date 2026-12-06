@@ -103,6 +103,11 @@ branch, então não há PR). Tudo fica na pasta `camera/`. O `README.md` explica
    reencontrar ou o fim do trecho; precisa de 2 imagens seguidas sem o alvo; IA ao vivo por
    10 s depois de ver o alvo; seta interrompe (central espera a trava até 4 s). Confirmar na
    câmera real e mandar as linhas `[acompanhar]`.
+   **Confirmado na câmera real (06/12):** procurou → e reencontrou em 7 passos, procurou ←
+   e reencontrou em 6 passos; no fim do trecho avisa e não procura. Corrigido antes: a
+   direção errada (comparava imagens de antes/depois do giro) e o MediaMTX que sobrava
+   quando o Android matava a central (signal 9). O signal 9 foi resolvido com
+   `liberar_termux.sh` (adb pela depuração sem fio, max_phantom_processes).
 3. Confirmar Termux:API, Termux:Boot e as configurações de bateria.
 4. Mudança da câmera para Wi-Fi (quando acontecer).
 5. Opcional: "modo visitante" para a Tatiana.
