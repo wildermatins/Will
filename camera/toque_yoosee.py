@@ -104,8 +104,11 @@ def rotacao_agora():
 
 
 def gravar_gestos(disp, segundos):
+    os.makedirs(PASTA, exist_ok=True)
     """Grava os toques por alguns segundos. Devolve [(inicio, fim, [(x, y), ...]), ...]."""
-    proc = subprocess.Popen(["adb", "shell", "getevent", "-lt", disp],
+    # "-tt" abre um terminal no celular: sem ele o getevent guarda as linhas e só
+    # entrega no fim (aí não chega nada). Lê todos os aparelhos de toque, não só um.
+    proc = subprocess.Popen(["adb", "shell", "-tt", "getevent", "-lt"],
                             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
     rotacoes = []          # (hora, rotação), para saber se o app estava deitado
     parar = threading.Event()
@@ -150,7 +153,12 @@ def gravar_gestos(disp, segundos):
             y = int(linha.split()[-1], 16)
         elif "SYN_REPORT" in linha and atual is not None and x is not None and y is not None:
             atual[2].append((x, y))
-    return gestos, rotacoes
+    try:
+        with open(os.path.join(PASTA, "toque_yoosee_bruto.txt"), "w") as f:
+            f.writelines(l for _, l in linhas[:3000])
+    except OSError:
+        pass
+    return gestos, rotacoes, len(linhas)
 
 
 def para_tela(xr, yr, max_x, max_y, larg, alt, rot):
@@ -188,9 +196,10 @@ def ensinar():
         print(f"  2. SEGURAR a seta da {nome} por uns 3 segundos, como sempre faz")
         print("  3. voltar para o Termux")
         input("Pronto? Enter... ")
-        gestos, rotacoes = gravar_gestos(disp, SEGUNDOS_GRAVANDO)
+        gestos, rotacoes, n = gravar_gestos(disp, SEGUNDOS_GRAVANDO)
         if not gestos:
-            print("Não vi nenhum toque. Vamos de novo.\n")
+            print(f"Não vi nenhum toque ({n} linhas recebidas). Me mande esta tela e o")
+            print("resultado de:  head -40 ~/.camera-cachorrinhas/toque_yoosee_bruto.txt")
             return 1
         ini, fim, pontos = max(gestos, key=lambda g: g[1] - g[0])
         duracao = fim - ini
