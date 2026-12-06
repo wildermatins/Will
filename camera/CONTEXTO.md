@@ -125,3 +125,11 @@ branch, então não há PR). Tudo fica na pasta `camera/`. O `README.md` explica
    caminho. Feito `analisar_captura.py` (lê pcap/pcapng do PCAPdroid no Termux, lista
    fluxos, marca o da câmera, agrupa os pacotes enviados por tipo e por rajada). Aguardando
    a captura: segurar direita, esperar, segurar esquerda, esperar, tocar uma vez.
+   Resultado da captura: UDP P2P direto na rede (celular:51382 ↔ câmera:44122). O giro é o
+   tipo `c0 10 03 0b` (91 B), repetido a cada 0,2 s enquanto segura a seta. Do byte 34 em
+   diante são 7 blocos de 8 bytes **criptografados** (estilo ECB: só um bloco muda por
+   pacote; reenvio idêntico tem o mesmo bloco; outra sessão muda todos). Bytes 14–16 =
+   relógio em ms, 18 = sequência, 6–8 = sessão. Copiar o comando não é viável sem abrir o
+   app. Plano B em andamento: `toque_yoosee.py` aprende onde o usuário segura as setas no
+   app (getevent pelo adb) e a central repete o gesto com `adb shell input swipe` (o app
+   Yoosee aberto no S20 FE, tela ligada). Aguardando o teste no celular.
