@@ -132,4 +132,7 @@ branch, então não há PR). Tudo fica na pasta `camera/`. O `README.md` explica
    relógio em ms, 18 = sequência, 6–8 = sessão. Copiar o comando não é viável sem abrir o
    app. Plano B em andamento: `toque_yoosee.py` aprende onde o usuário segura as setas no
    app (getevent pelo adb) e a central repete o gesto com `adb shell input swipe` (o app
-   Yoosee aberto no S20 FE, tela ligada). Aguardando o teste no celular.
+   Yoosee aberto no S20 FE, tela ligada). **Testado na câmera real: "foi perfeito"**,
+   gira tão rápido quanto no app (seta da direita em [744, 1627], tela em pé; o swipe de
+   1 s leva 1,12 s). Próximo: levar para a central (setas, ronda, Acompanhar), com o
+   S20 FE de tela sempre ligada e o Yoosee aberto; calibrar passos por segundo.
