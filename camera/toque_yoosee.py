@@ -44,11 +44,23 @@ def conectar():
     """Liga o adb ao próprio celular. O pareamento já foi feito pelo liberar_termux.sh."""
     if conectado():
         return True
-    for porta in re.findall(r"_adb-tls-connect\._tcp\S*\s+[\d.]+:(\d+)", adb("mdns", "services")):
-        adb("connect", f"127.0.0.1:{porta}")
-        if conectado():
-            return True
+    adb("start-server", timeout=20)
+    for _ in range(4):   # o celular demora uns segundos para anunciar a porta
+        for porta in re.findall(r"_adb-tls-connect\._tcp\S*\s+[\d.]+:(\d+)", adb("mdns", "services")):
+            adb("connect", f"127.0.0.1:{porta}")
+            if conectado():
+                return True
+        time.sleep(1.5)
     adb("connect", "127.0.0.1:5555")
+    if conectado():
+        return True
+    if sys.stdin.isatty():
+        print("Não achei a porta sozinho. Abra Configurações > Opções do desenvolvedor >")
+        print("Depuração sem fio (toque em cima do nome). Lá aparece 'Endereço IP e porta',")
+        print("por exemplo 192.168.0.117:37123.")
+        porta = input("Digite só o número depois dos dois-pontos: ").strip()
+        if porta.isdigit():
+            print(adb("connect", f"127.0.0.1:{porta}").strip())
     return conectado()
 
 
