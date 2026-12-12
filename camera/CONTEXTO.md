@@ -143,5 +143,8 @@ branch, então não há PR). Tudo fica na pasta `camera/`. O `README.md` explica
    a ronda calibrada, mede segundos por passo (3 passos ONVIF vs 0,5 s de seta, comparando
    o deslocamento da imagem) e guarda em toque_yoosee.json. O teste de velocidade da ronda
    mede só o ONVIF. Painel: "giro rápido ✓ / giro lento" no status. Testado com simulador.
-   Próximo (pedido do usuário): acender a tela e abrir o Yoosee sozinho (aprender o toque
-   na câmera da lista).
+   **Decisão do usuário (12/dez): deixar de lado o giro rápido e o Acompanhar.** Ligou o
+   rastreamento de pessoas da própria câmera (pelo app Yoosee) e achou que atende. O
+   código fica (desligado sem toque_yoosee.json); Acompanhar e ronda devem ficar
+   desligados no painel para não brigar com o rastreamento da câmera (a contagem de
+   passos da ronda fica errada quando a câmera gira sozinha).
