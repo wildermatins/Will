@@ -5,8 +5,9 @@ para ver e gravar as cachorrinhas em casa. O usuário não é programador: fala 
 roda os comandos no Termux seguindo passo a passo e manda os logs/prints. As respostas
 devem ser em português simples, com comandos prontos para copiar.
 
-Repositório: `wildermatins/Will`, branch `claude/camera-app-improvements-9t8nte` (é a única
-branch, então não há PR). Tudo fica na pasta `camera/`. O `README.md` explica cada parte.
+Repositório: `wildermatins/Will`. O ramo padrão, que o celular usa, é
+`claude/camera-app-improvements-9t8nte`. Sessões novas podem trabalhar em outro ramo e abrir
+PR para ele. Tudo fica na pasta `camera/`. O `README.md` explica cada parte.
 
 ## Equipamentos e rede
 
@@ -161,3 +162,14 @@ arquivo** (`~/.camera-cachorrinhas/central.trava`): só uma central roda por vez
 a do Termux:Boot + uma aberta à mão puxando a câmera juntas). O usuário usa o rastreamento
 da própria câmera; a ronda deve ficar desligada com ele.
 
+**Diagnóstico (12/dez, tarde):** `diagnostico.sh` foi reescrito. O "nenhuma VPN visível"
+da versão anterior não valia, porque o `ip addr` falha no Android 13 sem root e o erro
+ficava escondido. Agora ele mostra se o caminho até a câmera passa por VPN, sem usar
+netlink. Também mostra o que as portas 554 e 5000 respondem: no vídeo, sem e com a senha
+salva; com a resposta inteira se vier 400. Ele não abre mais conexões vazias. Testado só
+com câmera falsa.
+
+**Resultado de 12/12 (12:33):** sem senha, a porta 554 responde 401 (normal). Com a
+senha salva, responde **400**, e o motor funciona. O `diagnostico.sh` agora investiga o
+400: compara com uma senha errada de propósito, com o endereço sem `:554` e com o IP
+antigo .116. O `--reconfigurar` não salva mais calado quando vem 400.

@@ -138,6 +138,21 @@ Abra no navegador:
 cd ~/Will && git pull
 ```
 
+### Quando a central não consegue falar com a câmera
+
+```sh
+bash ~/Will/camera/diagnostico.sh
+```
+
+Num comando só, ele mostra:
+- se há uma central rodando escondida;
+- o ping;
+- se o celular chega na câmera direto pelo Wi-Fi ou por uma VPN (Tailscale, PCAPdroid);
+- o que a câmera responde no vídeo (porta 554), sem e com a senha salva;
+- o que a câmera responde no motor (porta 5000).
+
+Ele faz só uma pergunta de cada vez à câmera e não varre a rede.
+
 ### Para a central não ser fechada pelo Android
 
 Configurações → Aplicativos → Termux → Bateria → **Sem restrições**. A central também
