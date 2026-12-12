@@ -1,6 +1,8 @@
 # Passagem de sessão — Central da câmera das cachorrinhas
 
-Ramo: `claude/camera-app-improvements-9t8nte` (último commit desta sessão: diagnostico.sh + esta passagem).
+Ramo desta sessão: `ccr-a027909f-n6cpe9`, com PR para `claude/camera-app-improvements-9t8nte` (o ramo
+padrão, que o celular usa). Até o PR ser aceito, o celular atualiza com
+`cd ~/Will && git pull origin ccr-a027909f-n6cpe9`.
 Leia também `CONTEXTO.md` (histórico completo) e `README.md` (instruções para o usuário).
 
 ## 1. Objetivo
@@ -30,7 +32,9 @@ Yoosee.
   2. Depois, `teste_camera.py --ip 192.168.0.101` deu **"Connection refused"** imediato
      nas portas 554 e 5000, várias vezes, mesmo **sem nenhuma central rodando**.
   3. No **último teste**, `bash camera/diagnostico.sh` mostrou **portas 554 e 5000 ABERTAS**,
-     ping OK (20–58 ms), nenhuma central escondida e nenhuma VPN visível.
+     ping OK (20–58 ms) e nenhuma central escondida. Dizia também "nenhuma VPN visível",
+     mas **essa linha não valia**: o `ip addr` falha no Android 13 sem root (o mesmo erro
+     do `ip route get`), e o script escondia o erro. **Não se sabe se havia VPN.**
 - Não se sabe qual ação fez as portas voltarem. Provavelmente a câmera terminou de
   reiniciar.
 - O usuário recebeu a instrução de rodar `cd ~/Will/camera && python central.py` e mandar
@@ -47,7 +51,9 @@ Todos dentro de `camera/`:
 - `painel.html`: teve o cartão Acompanhar e o aviso "giro rápido" retirados.
 - `ronda.py`: o teste de velocidade mede só o ONVIF (`getattr(self.motor, "onvif", ...)`).
   Ficou inofensivo depois da limpeza.
-- `diagnostico.sh` (**novo**): confere centrais rodando, VPN, ping e as portas 554/5000.
+- `diagnostico.sh`: confere centrais rodando, ping, se o caminho até a câmera passa por
+  VPN, o que a porta 554 responde (sem e com a senha salva) e o que a porta 5000 responde.
+  Reescrito na sessão de 12/dez à tarde (ver seção 4).
 - `teste_camera.py`: diagnóstico da câmera. Ganhou `montar_envelope()` numa sessão anterior.
 - `README.md` e `CONTEXTO.md`: documentação atualizada.
 - `passagem.md`: este arquivo.
@@ -71,7 +77,18 @@ Todos dentro de `camera/`:
   `~/.camera-cachorrinhas/central.trava`) e avisa se já existe outra ligada. A suspeita era
   a central do Termux:Boot e uma aberta à mão puxando a câmera juntas. Isso **não foi
   confirmado**: o diagnóstico depois mostrou nenhuma central rodando.
-- **`diagnostico.sh`**: conferência da conexão num comando só. Só testa as 2 portas, sem
+- **`diagnostico.sh` reescrito (12/dez, tarde)**, com o resto em Python:
+  - Saíram o `ip route get` e o `ip addr`, que não funcionam no Android 13 sem root.
+  - O caminho até a câmera agora é visto com um socket UDP: `connect` e `getsockname`,
+    sem mandar pacote. Diz se sai direto pelo Wi-Fi (192.168.0.x), pelo Tailscale
+    (100.64.0.0/10) ou pelo PCAPdroid (10.215.173.x).
+  - As portas não recebem mais conexão vazia, que a câmera não gosta. A 554 recebe um
+    DESCRIBE sem senha: o normal é 401. Se vier outro código, o script mostra a resposta
+    inteira. Depois testa a senha salva em `/onvif1` e `/onvif2`, sem mostrá-la.
+  - A 5000 recebe um GetSystemDateAndTime e o script mostra o código e o tempo.
+  - Testado com câmera falsa: tudo certo, 400 Bad Request, senha errada, portas
+    fechadas e IP diferente do salvo. **Não testado no celular nem na câmera real.**
+- **`diagnostico.sh` (versão anterior)**: conferência da conexão num comando só, sem
   varrer a rede.
 - Em sessões anteriores, e mantido:
   - `liberar_termux.sh` resolve o "signal 9" (o Android matava o Termux).
@@ -115,18 +132,24 @@ Todos dentro de `camera/`:
   fechada.
 - **[FALHA] `ip route get` no Termux** (dentro do `diagnostico.sh`): "Cannot bind netlink
   socket: Permission denied". O Android 13 sem root não deixa. Não serve para ver a rota.
+- **[FALHA] "Nenhuma VPN visível" no diagnóstico antigo.** Era falso: o `ip addr` falhava
+  calado e o script mostrava "nenhuma visível" mesmo sem conseguir olhar. Corrigido.
 - **[FALHA] Conferir a senha com `--reconfigurar` em .101.** A câmera respondeu **400**, e
   não 401. A causa do 400 ainda é desconhecida: ele não indica senha errada.
 - **[FALHA] Não fazer:** varrer portas na câmera, porque ela trava. Use sempre `--ip`.
 
 ## 6. Próximo passo
 
-Com a câmera em **192.168.0.101** e as portas 554/5000 abertas, ligar **uma** central e
-ver os primeiros registros:
+O usuário ainda não mandou o resultado da central. Pedir, nesta ordem:
 
 ```
+cd ~/Will && git pull origin ccr-a027909f-n6cpe9
+bash ~/Will/camera/diagnostico.sh
 cd ~/Will/camera && python central.py
 ```
+
+O diagnóstico novo já diz se o vídeo vai abrir com a senha salva e mostra a resposta
+inteira se vier 400. Depois, ver os primeiros registros da central:
 
 - **Se aparecer "Motor conectado." e o vídeo vier sem `400 Bad Request`:** está resolvido.
   Em seguida:
