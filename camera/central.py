@@ -38,8 +38,6 @@ import ia
 from gravador import Gravador
 from reinicio import Reinicio
 from ronda import Ronda
-from seguir import Seguidor
-from toque_yoosee import MotorRapido, Toque, medir_velocidade
 from teste_camera import descobrir_ip_local, rtsp_describe, testar_onvif
 
 AQUI = os.path.dirname(os.path.abspath(__file__))
@@ -208,10 +206,8 @@ class Estado:
     gravador = None
     avisos = None
     ronda = None
-    seguidor = None
     bateria = None
     reinicio = None
-    toque = None      # giro rápido pelo app Yoosee (toque_yoosee.py)
     cfg = None
     trava_config = threading.Lock()
     painel_html = b""
@@ -220,6 +216,22 @@ class Estado:
     ip_central = None
     ip_tailscale = None
     ip_camera = None
+
+
+_TRAVA_CENTRAL = None
+
+
+def travar_uma_central():
+    """Garante uma central só por vez (uma trava de arquivo que some quando ela fecha)."""
+    global _TRAVA_CENTRAL
+    import fcntl
+    os.makedirs(PASTA, exist_ok=True)
+    _TRAVA_CENTRAL = open(os.path.join(PASTA, "central.trava"), "w")
+    try:
+        fcntl.flock(_TRAVA_CENTRAL, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return True
+    except OSError:
+        return False
 
 
 def central_ja_rodando():
@@ -272,20 +284,8 @@ def segurar_em_segundo_plano():
     dx, dy = Segurar.direcao
     andou = 0
     try:
-        if Estado.seguidor:
-            Estado.seguidor.pausar_por_mexida_manual()
         passos_por_segundo = modo_continuo_vale_a_pena()
-        toque = Estado.toque
-        if dx and not dy and toque and toque.usar():
-            # pelo app Yoosee: aperta a seta em pedaços curtos enquanto o dedo está no painel
-            segurado = 0.0
-            while time.time() < Segurar.ate and segurado < 20:
-                if Estado.gravador:
-                    Estado.gravador.ignorar_movimento(5)
-                toque.segurar(dx, 0.4)
-                segurado += 0.4
-            andou = round(segurado / toque.segundos_por_passo)
-        elif passos_por_segundo:
+        if passos_por_segundo:
             inicio = time.time()
             Estado.motor.comecar_continuo(dx, dy, limite=12)
             while time.time() < Segurar.ate and time.time() - inicio < 10:
@@ -324,49 +324,7 @@ def segurar_em_segundo_plano():
         Estado.trava_motor.release()
 
 
-def cuidar_do_giro_rapido():
-    """Confere de tempos em tempos se o Yoosee está aberto (para o painel mostrar) e, na
-    primeira vez que estiver, mede quantos passos o giro pelo Yoosee anda por segundo."""
-    toque, falhas, ultimo_motivo = Estado.toque, 0, None
-    while True:
-        time.sleep(5)
-        try:
-            pronto = toque.pronto()
-            if toque.motivo != ultimo_motivo:   # conta no Termux quando muda (rápido/lento e por quê)
-                ultimo_motivo = toque.motivo
-                toque.log("[giro rápido] " + ("ligado: o Yoosee está aberto" if pronto
-                                               else f"desligado: {toque.motivo}"))
-            if not pronto or toque.segundos_por_passo or falhas >= 3:
-                continue
-            ronda = Estado.ronda
-            if not ronda or not ronda.calibrada() or ronda.fazendo:
-                continue
-            if Estado.seguidor and Estado.seguidor.procura:
-                continue
-            if not Estado.trava_motor.acquire(blocking=False):
-                continue
-            try:
-                toque.log("[giro rápido] Yoosee aberto: medindo a velocidade do giro (uns 20 s)")
-                spp = medir_velocidade(toque, ronda, Estado.motor.onvif, log=toque.log)
-            finally:
-                Estado.trava_motor.release()
-            if spp:
-                toque.guardar_velocidade(spp)
-                toque.log(f"[giro rápido] pronto: {1 / spp:.1f} passos por segundo "
-                          f"(antes: {1 / segundos_por_passo():.1f}). Setas, ronda e Acompanhar usam o Yoosee.")
-            else:
-                falhas += 1
-                toque.log("[giro rápido] não consegui medir (imagem escura ou parede lisa?); "
-                          "tento de novo daqui a pouco")
-                time.sleep(120)
-        except Exception as e:
-            toque.log(f"[giro rápido] erro: {e}")
-            time.sleep(60)
-
-
 def mover_em_segundo_plano(dx, dy, quantidade):
-    if Estado.seguidor:
-        Estado.seguidor.pausar_por_mexida_manual()  # não briga com quem está mexendo na câmera
     try:
         if Estado.ronda and dx:
             Estado.ronda.registrar_movimento(dx * quantidade)
@@ -471,7 +429,6 @@ class Painel(BaseHTTPRequestHandler):
             self._json(200, {
                 "motor": Estado.motor is not None,
                 "motor_ocupado": Estado.trava_motor.locked(),
-                "giro_rapido": Estado.toque.estado() if Estado.toque else None,
                 "ip_central": Estado.ip_central,
                 "ip_tailscale": Estado.ip_tailscale,
                 "ip_camera": Estado.ip_camera,
@@ -479,7 +436,6 @@ class Painel(BaseHTTPRequestHandler):
                 "gravacao": Estado.gravador.estado() if Estado.gravador else None,
                 "avisos": Estado.avisos.estado() if Estado.avisos else None,
                 "ronda": Estado.ronda.estado() if Estado.ronda else None,
-                "seguir": Estado.seguidor.estado() if Estado.seguidor else None,
                 "bateria": Estado.bateria.estado() if Estado.bateria else None,
                 "reinicio": Estado.reinicio.estado() if Estado.reinicio else None,
                 "atualizacao_pendente": atualizacao_pendente(),
@@ -517,31 +473,17 @@ class Painel(BaseHTTPRequestHandler):
                 direcao = DIRECOES[pedido.get("dir")]
             except (ValueError, KeyError, TypeError, AttributeError):
                 return self._json(400, {"erro": "pedido inválido"})
-            procurando = bool(Estado.seguidor and Estado.seguidor.procura)
-            if procurando:  # o Acompanhar está procurando o alvo: a seta tem prioridade
-                Estado.seguidor.pausar_por_mexida_manual()
             with Segurar.trava:
                 if Segurar.rodando:  # renovação enquanto o dedo continua na seta
                     if direcao == Segurar.direcao:
                         Segurar.ate = time.time() + 0.8
                     return self._json(200, {"ok": True})
-                pegou = (Estado.trava_motor.acquire(timeout=4) if procurando
-                         else Estado.trava_motor.acquire(blocking=False))
+                pegou = Estado.trava_motor.acquire(blocking=False)
                 if not pegou:
                     return self._json(409, {"erro": "a câmera está ocupada"})
                 Segurar.direcao, Segurar.ate, Segurar.rodando = direcao, time.time() + 0.8, True
             threading.Thread(target=segurar_em_segundo_plano, daemon=True).start()
             return self._json(200, {"ok": True})
-        if caminho == "/api/seguir":
-            if Estado.seguidor is None:
-                return self._json(503, {"erro": "acompanhar indisponível (precisa do motor, da gravação e da IA)"})
-            try:
-                pedido = self._ler_json()
-                if not isinstance(pedido, dict):
-                    raise TypeError
-            except (ValueError, TypeError):
-                return self._json(400, {"erro": "pedido inválido"})
-            return self._json(200, Estado.seguidor.configurar(pedido))
         if caminho == "/api/ronda":
             if Estado.ronda is None:
                 return self._json(503, {"erro": "ronda indisponível (precisa do motor e da gravação)"})
@@ -593,10 +535,6 @@ class Painel(BaseHTTPRequestHandler):
         if Estado.motor is None:
             return self._json(503, {"erro": "motor não conectado"})
         pegou = Estado.trava_motor.acquire(blocking=False)
-        if not pegou and Estado.seguidor and Estado.seguidor.procura:
-            # o Acompanhar está procurando o alvo: a seta tem prioridade, ele para e solta a câmera
-            Estado.seguidor.pausar_por_mexida_manual()
-            pegou = Estado.trava_motor.acquire(timeout=4)
         if not pegou:
             if Estado.ronda and Estado.ronda.fazendo:
                 ocupada = {"calibrando": "calibrando", "ronda": "fazendo a ronda",
@@ -625,11 +563,13 @@ def main():
     args = parser.parse_args()
 
     print("Central da câmera das cachorrinhas")
-    ja_rodando = central_ja_rodando()
+    # uma central só por vez: duas puxando a câmera ao mesmo tempo podem travá-la
+    ja_rodando = not travar_uma_central() or central_ja_rodando()
     if ja_rodando and not args.reconfigurar:
-        print(f"\nA central já está rodando (talvez iniciada sozinha quando o celular ligou).\n"
+        print(f"\nJá existe uma central ligada neste celular (talvez a que liga sozinha quando o\n"
+              f"celular liga, pelo Termux:Boot). Duas ao mesmo tempo atrapalham a câmera.\n"
               f"Painel: http://localhost:{PORTA_PAINEL}   Registro: tail -f ~/central.log\n"
-              "Para reiniciar: pkill -f central.py  e depois  python central.py")
+              "Para desligar todas: pkill -f central.py   (depois: python central.py)")
         return 3
     cfg = carregar_config(args.reconfigurar)
     if not cfg:
@@ -697,24 +637,12 @@ def main():
     onvif = testar_onvif(cfg["ip"], [554, 5000], [], cfg["usuario"], [(cfg["senha"], "digitada")],
                          permitir_senha=True)
     if onvif.get("_cam") is not None and onvif["ptz"]:
-        Estado.toque = Toque(log=registrar())
-        Estado.motor = MotorRapido(Motor(onvif["_cam"], onvif["url_ptz"], onvif["perfil_ptz"]), Estado.toque)
+        Estado.motor = Motor(onvif["_cam"], onvif["url_ptz"], onvif["perfil_ptz"])
         print("Motor conectado.")
-        if Estado.toque.ensinado():
-            print("Giro rápido pelo app Yoosee: ligado quando o Yoosee estiver aberto na tela.")
-            threading.Thread(target=cuidar_do_giro_rapido, daemon=True).start()
         if Estado.gravador:
             Estado.ronda = Ronda(cfg.get("ronda"), Estado.motor, Estado.gravador, Estado.trava_motor,
                                  lambda c: salvar_secao("ronda", c), log=registrar())
             Estado.ronda.iniciar()
-            if Estado.gravador.ia:
-                Estado.seguidor = Seguidor(cfg.get("seguir"), Estado.motor, Estado.gravador, Estado.ronda,
-                                           Estado.trava_motor, lambda c: salvar_secao("seguir", c),
-                                           log=registrar())
-                Estado.seguidor.iniciar()
-                Estado.ronda.alvo_visto_ha = Estado.seguidor.alvo_visto_ha
-                print(f"Acompanhar: {'ligado' if Estado.seguidor.cfg['ativo'] else 'desligado'} "
-                      f"(alvo: {Estado.seguidor.cfg['alvo']}).")
             situacao = "calibrada" if Estado.ronda.calibrada() else "será calibrada na primeira vez"
             print(f"Ronda ligada ({situacao}); a primeira em {Estado.ronda.cfg['minutos_ate_a_primeira']} min.")
 

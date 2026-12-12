@@ -240,37 +240,6 @@
     <p id="videos-vazio" hidden></p>
   </section>
 
-  <section class="cartao" aria-labelledby="titulo-seguir" id="cartao-seguir" hidden>
-    <div class="cabeca">
-      <h2 id="titulo-seguir">Acompanhar</h2>
-      <button type="button" class="chave" id="seguir-chave" aria-pressed="true">Acompanhar ligado</button>
-    </div>
-    <div style="margin:2px 0 10px">
-      <span class="rotulo">Seguir</span>
-      <div class="grupo" role="group" aria-label="O que acompanhar">
-        <button type="button" data-alvo="cachorro" aria-pressed="false">🐶 Cachorros</button>
-        <button type="button" data-alvo="pessoa" aria-pressed="false">🧑 Pessoas</button>
-        <button type="button" data-alvo="ambos" aria-pressed="true">Ambos</button>
-      </div>
-    </div>
-    <div style="margin:0 0 10px">
-      <span class="rotulo">Quando sair da imagem</span>
-      <div class="grupo" role="group" aria-label="Quando o alvo sair da imagem">
-        <button type="button" data-procurar="true" aria-pressed="true">Continuar procurando</button>
-        <button type="button" data-procurar="false" aria-pressed="false">Parar</button>
-      </div>
-    </div>
-    <dl class="dados">
-      <dt>Agora</dt><dd id="seguir-agora">—</dd>
-      <dt>Último giro</dt><dd id="seguir-ultimo">—</dd>
-    </dl>
-    <p class="dica" style="margin:10px 0 0">Quando a IA vê o alvo fora do centro, a câmera gira alguns passos e confere
-      de novo (segue em saltos). Cachorro tem prioridade e ela nunca sai do trecho da ronda. Enquanto estiver vendo
-      o alvo, a câmera não volta ao ponto padrão. Se o alvo sair da imagem mais rápido que o motor, ela continua
-      girando para o lado em que ele foi até reencontrá-lo ou chegar ao fim do trecho. Se você mexer nas setas, ela
-      pausa por 2 min.</p>
-  </section>
-
   <section class="cartao" aria-labelledby="titulo-ronda" id="cartao-ronda" hidden>
     <div class="cabeca">
       <h2 id="titulo-ronda">Ronda</h2>
@@ -652,30 +621,6 @@
     }
   });
 
-  const sChave = document.getElementById("seguir-chave");
-  function mostrarSeguir(sg) {
-    const cartao = document.getElementById("cartao-seguir");
-    if (!sg) { cartao.hidden = true; return; }
-    cartao.hidden = false;
-    sChave.setAttribute("aria-pressed", String(sg.ativo));
-    sChave.textContent = sg.ativo ? "Acompanhar ligado" : "Acompanhar desligado";
-    document.querySelectorAll("[data-alvo]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.alvo === sg.alvo)));
-    document.querySelectorAll("[data-procurar]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.procurar === String(sg.procurar !== false))));
-    document.getElementById("seguir-agora").textContent = sg.situacao;
-    const u = sg.ultimo_giro;
-    document.getElementById("seguir-ultimo").textContent = u ? `${u.hora} · ${u.alvo} · ${u.passos} passo${u.passos > 1 ? "s" : ""} ${u.direcao}` : "nenhum ainda";
-  }
-  async function enviarSeguir(corpo) {
-    try {
-      const r = await fetch("/api/seguir", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(corpo) });
-      const d = await r.json();
-      if (!d.erro) mostrarSeguir(d);
-    } catch (e) { /* o próximo estado corrige a tela */ }
-  }
-  sChave.addEventListener("click", () => enviarSeguir({ ativo: sChave.getAttribute("aria-pressed") !== "true" }));
-  document.querySelectorAll("[data-alvo]").forEach(b => b.addEventListener("click", () => enviarSeguir({ alvo: b.dataset.alvo })));
-  document.querySelectorAll("[data-procurar]").forEach(b => b.addEventListener("click", () => enviarSeguir({ procurar: b.dataset.procurar === "true" })));
-
   let filtroVideos = "todos", videoAtual = null, ultimaListaVideos = "";
   const POR_DIA = 6;
   const diasAbertos = new Set(), diasFechados = new Set(), diasCompletos = new Set();
@@ -826,12 +771,6 @@
           (bat.temperatura != null ? `, ${bat.temperatura.toFixed(0)} °C` : "");
         if (!bat.carregando && bat.percentual < 90) statusEl.className = "erro";
       }
-      const gr = e.giro_rapido;
-      if (gr && gr.ensinado) {
-        textoStatus += gr.ativo ? " · giro rápido ✓" : " · giro lento";
-        statusEl.title = (statusEl.title ? statusEl.title + "\n" : "") +
-          (gr.ativo ? `Giro rápido pelo app Yoosee (${gr.passos_por_segundo} passos/s)` : `Giro lento: ${gr.motivo}`);
-      }
       statusTexto.textContent = textoStatus;
       botoesMotor.forEach(b => b.disabled = !e.motor);
       if (!e.motor) aviso("Motor não conectado: só a imagem está disponível.", true);
@@ -839,7 +778,6 @@
       mostrarAvisos(e.avisos);
       mostrarRonda(e.ronda);
       mostrarReinicio(e.reinicio);
-      mostrarSeguir(e.seguir);
       document.getElementById("aviso-atualizacao").hidden = !e.atualizacao_pendente;
       return true;
     } catch (err) {

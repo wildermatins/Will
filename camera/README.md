@@ -8,7 +8,7 @@ as cachorrinhas), precisamos saber se a câmera libera duas coisas na rede de ca
 | O quê | Para que serve | Como o script testa |
 |---|---|---|
 | **Vídeo (RTSP)** | ver ao vivo sem o app Yoosee e gravar no Google Drive | porta 554, caminhos `/onvif1` e `/onvif2` |
-| **Motor (ONVIF PTZ)** | girar a câmera pelo nosso app e seguir as cachorrinhas | porta 5000 e outras comuns |
+| **Motor (ONVIF PTZ)** | girar a câmera pelo nosso app | porta 5000 e outras comuns |
 
 O script `teste_camera.py` procura a câmera sozinho, testa as duas coisas, tira uma
 foto de teste (se o ffmpeg estiver instalado) e pode girar a câmera um pouquinho para
@@ -316,33 +316,15 @@ conta dela, aceita e abre `http://IP-TAILSCALE-DO-S20FE:8080`. Ela vê o painel 
 (imagem, motor, vídeos e ajustes), mas não vê os outros aparelhos da sua rede. Em casa, no
 mesmo Wi-Fi, também funciona pelo IP local do S20 FE.
 
-## Pessoas e acompanhar (Parte B)
+## Pessoas
 
 A IA também reconhece **pessoas**. Os vídeos ganham `_cachorro`, `_pessoa` ou
 `_cachorro_pessoa`, o painel mostra quando cada um foi visto e o quadro de vídeos tem
 filtros 🐶 e 🧑. Nos avisos há o tipo **Pessoa na sala**, desligado de início.
 
-O quadro **Acompanhar** liga e desliga a câmera seguindo **cachorros, pessoas ou ambos**
-(cachorro tem prioridade). Quando a IA vê o alvo fora do centro, a câmera gira até 4 passos
-na direção dele, espera a imagem nova e confere de novo. Ela segue em saltos, nunca sai do
-trecho da ronda e não volta ao ponto padrão enquanto estiver vendo o alvo. Quando você
-usa as setas do painel, ela pausa por 2 minutos.
-
-**Quando sair da imagem → Continuar procurando** (ligado de início): se o alvo sai da
-imagem mais rápido do que o motor consegue acompanhar, a câmera continua girando para o lado
-em que ele foi (pela borda por onde saiu ou pela direção em que andava), conferindo a IA a
-cada 2 passos, até reencontrá-lo ou chegar ao fim do trecho da ronda. Ela só começa a
-procurar depois de 2 imagens seguidas sem o alvo e não procura de novo até rever o alvo.
-Apertar uma seta interrompe a procura. Logo depois de ver o alvo, a IA olha 2 a 3 vezes por
-segundo, para não perdê-lo. No Termux aparecem linhas como
-`[acompanhar] cachorro saiu da imagem: procurando →` e `reencontrou cachorro depois de 8 passos →`.
-
-Ajustes em `config.json`, seção `"seguir"`:
-- `"passos_por_largura"`: quantos passos andam uma largura de imagem; o padrão é 1/4 do giro;
-- `"zona_morta"`;
-- `"seguir_vertical"`;
-- `"inverter_horizontal"`;
-- `"procurar"` (true/false), `"passos_por_conferida"` (2), `"segundos_procura_max"` (60).
+Para a câmera seguir as pessoas, use o **rastreamento da própria câmera** (app Yoosee). O
+Acompanhar da central foi retirado. Com o rastreamento ligado, deixe a **Ronda desligada**:
+a câmera girando sozinha deixa a contagem de passos da ronda errada.
 
 ## Bateria do S20 FE e ligar sozinha
 
@@ -367,7 +349,9 @@ chmod +x ~/.termux/boot/iniciar_no_boot.sh
 ```
 
 O que ela escreve vai para `~/central.log` (`tail -f ~/central.log` para acompanhar). Se
-você tentar abrir a central de novo com ela já rodando, ela avisa em vez de abrir outra.
+você tentar abrir a central de novo com ela já rodando, ela avisa em vez de abrir outra
+(duas centrais puxando a câmera ao mesmo tempo podem travá-la). Para desligar todas:
+`pkill -f central.py`.
 
 ## Cartão SD da câmera
 
@@ -384,9 +368,7 @@ python teste_camera.py --ip 192.168.0.116 --servicos --sem-foto
 ## Volta automática ao ponto padrão
 
 Se a câmera ficar **3 minutos parada fora do ponto padrão**, ela volta para ele e desfaz a
-inclinação. Vale para qualquer motivo: as setas do painel, o Acompanhar, etc. A exceção é
-quando o **Acompanhar** está ligado e viu o alvo nesses 3 minutos: aí ela fica, para não
-perder a cachorrinha. Ajuste em `config.json`, seção `"ronda"`: `"minutos_para_voltar"`
+inclinação, por exemplo depois de você usar as setas do painel. Ajuste em `config.json`, seção `"ronda"`: `"minutos_para_voltar"`
 (0 = nunca volta sozinha).
 
 ## Quadrados da IA na imagem
@@ -406,39 +388,8 @@ Para desligar, use **Quadrados: Não** no painel; a escolha fica salva no navega
   0,12 s) e também no modo contínuo, e mede pela imagem quanto andou em cada caso. Ela fica
   com o mais rápido que ainda anda um passo inteiro por comando, para a contagem da ronda
   continuar certa. Se o giro contínuo for bem mais rápido, "segurar a seta" passa a usá-lo.
-  O resultado vale para o painel, a ronda e o Acompanhar. Faça o teste de dia, com a sala
+  O resultado vale para o painel e a ronda. Faça o teste de dia, com a sala
   clara.
-
-### Procurar um jeito mais rápido (teste sem mexer no software da câmera)
-
-`testar_motor_rapido.py` mede quanto da demora de cada comando é nossa (senha pedida
-de novo e conexão nova a cada comando) e testa se um comando só consegue andar vários
-passos (contínuo mais longo, RelativeMove, AbsoluteMove). Pare a central antes e fique
-olhando para a câmera: ela gira um pouco e o programa pergunta o que você viu.
-
-```
-pkill -f central.py
-cd ~/Will && git pull
-cd camera && python testar_motor_rapido.py
-cat ~/.camera-cachorrinhas/teste_motor_rapido.txt
-```
-
-Use `--sem-mexer` para fazer só a parte em que a câmera fica parada.
-
-### Copiar o comando do app Yoosee (que gira mais rápido)
-
-O app Yoosee não usa ONVIF: fala com a câmera numa "língua" própria. Para descobrir qual
-comando ele manda ao segurar a seta, grave a conversa do app com o **PCAPdroid** (Play
-Store, sem root) no formato PCAP e analise no Termux. O arquivo fica só no celular:
-
-```
-termux-setup-storage          # só na primeira vez
-cd ~/Will/camera && python analisar_captura.py ~/storage/downloads/NOME_DO_ARQUIVO.pcap
-```
-
-O programa lista as conversas do app (marca a que vai direto para a câmera) e mostra os
-tipos de pacote que o app mandou e em que segundos. `--fluxo N` detalha outra conversa
-da lista. Tudo fica também em `~/.camera-cachorrinhas/captura_detalhada.txt`.
 
 ## Reiniciar a câmera
 
@@ -453,7 +404,7 @@ O quadro **Câmera** do painel mostra quanto o motor demora para responder cada 
    ponto padrão e acerta a inclinação comparando as duas imagens;
 5. no fim aparece quanto o motor demorava **antes** e quanto demora **depois**.
 
-Durante o reinício as setas, a ronda e o Acompanhar esperam, e o giro da câmera não vira vídeo.
+Durante o reinício as setas e a ronda esperam, e o giro da câmera não vira vídeo.
 Se a câmera não aceitar o pedido pela rede, o painel avisa: tire-a da tomada por 10 segundos,
 ligue de novo, espere 2 minutos e use **Acertar contagem agora** (no quadro Ronda).
 

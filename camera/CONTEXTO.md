@@ -148,3 +148,16 @@ branch, então não há PR). Tudo fica na pasta `camera/`. O `README.md` explica
    código fica (desligado sem toque_yoosee.json); Acompanhar e ronda devem ficar
    desligados no painel para não brigar com o rastreamento da câmera (a contagem de
    passos da ronda fica errada quando a câmera gira sozinha).
+
+## Limpeza (12/dez)
+
+Depois que o celular desligou e religou, a câmera mudou para **192.168.0.101** e passou a
+recusar as portas 554 (vídeo) e 5000 (motor) na hora ("Connection refused"), mesmo com só o
+`teste_camera.py` rodando; o app Yoosee continua mostrando a imagem. Causa ainda não achada.
+A pedido do usuário, o código foi simplificado: saíram o **Acompanhar** (`seguir.py`), o
+**giro rápido pelo Yoosee** (`toque_yoosee.py`) e as ferramentas da investigação do motor
+(`analisar_captura.py`, `testar_motor_rapido.py`). A central agora usa uma **trava de
+arquivo** (`~/.camera-cachorrinhas/central.trava`): só uma central roda por vez (suspeita:
+a do Termux:Boot + uma aberta à mão puxando a câmera juntas). O usuário usa o rastreamento
+da própria câmera; a ronda deve ficar desligada com ele.
+
