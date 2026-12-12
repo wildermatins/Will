@@ -90,8 +90,13 @@ def perguntar_config(ip_sugerido):
         if status == 401:
             print("A câmera recusou essa senha. Tente de novo.")
             continue
-        print(f"A câmera respondeu com o código {status}. Vou salvar mesmo assim.")
-        break
+        print(f"A câmera respondeu com o código {status}, e não confirmou a senha.")
+        print("Com essa resposta o vídeo não abre. Confira a senha da Conexão NVR no app Yoosee.")
+        if input("Digitar a senha de novo? [S/n]: ").strip().lower() != "n":
+            continue
+        if input("Salvar mesmo assim? [s/N]: ").strip().lower() == "s":
+            break
+        return None
     return {"ip": ip, "usuario": "admin", "senha": senha, "porta_rtsp": 554,
             "caminho_hd": "/onvif1", "caminho_leve": "/onvif2"}
 

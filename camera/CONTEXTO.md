@@ -168,3 +168,8 @@ ficava escondido. Agora ele mostra se o caminho até a câmera passa por VPN, se
 netlink. Também mostra o que as portas 554 e 5000 respondem: no vídeo, sem e com a senha
 salva; com a resposta inteira se vier 400. Ele não abre mais conexões vazias. Testado só
 com câmera falsa.
+
+**Resultado de 12/12 (12:33):** sem senha, a porta 554 responde 401 (normal). Com a
+senha salva, responde **400**, e o motor funciona. O `diagnostico.sh` agora investiga o
+400: compara com uma senha errada de propósito, com o endereço sem `:554` e com o IP
+antigo .116. O `--reconfigurar` não salva mais calado quando vem 400.

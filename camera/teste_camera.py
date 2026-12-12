@@ -299,9 +299,16 @@ def _autorizacao(desafios, metodo, uri, usuario, senha):
     return None
 
 
-def rtsp_describe(ip, porta, caminho, usuario=None, senha=None):
+def rtsp_describe(ip, porta, caminho, usuario=None, senha=None, uri=None):
     """Pede a descrição do vídeo. Retorna (código de status, SDP)."""
-    uri = f"rtsp://{ip}:{porta}{caminho}"
+    status, _, corpo = rtsp_describe_completo(ip, porta, caminho, usuario, senha, uri)
+    return status, corpo
+
+
+def rtsp_describe_completo(ip, porta, caminho, usuario=None, senha=None, uri=None):
+    """Como rtsp_describe, mas devolve (status, cabeçalhos, corpo) da última resposta.
+    uri: endereço escrito no pedido (padrão: rtsp://ip:porta/caminho). Para diagnóstico."""
+    uri = uri or f"rtsp://{ip}:{porta}{caminho}"
 
     def pedido(cseq, autorizacao=None):
         texto = (f"DESCRIBE {uri} RTSP/1.0\r\nCSeq: {cseq}\r\n"
@@ -315,23 +322,21 @@ def rtsp_describe(ip, porta, caminho, usuario=None, senha=None):
         s.sendall(pedido(1))
         status, cabecalhos, corpo = _ler_resposta_rtsp(s)
         if status != 401 or usuario is None:
-            return status, corpo
+            return status, cabecalhos, corpo
         desafios = [_ler_desafio(v) for n, v in cabecalhos if n == "www-authenticate"]
         autorizacao = _autorizacao(desafios, "DESCRIBE", uri, usuario, senha)
         if not autorizacao:
-            return status, corpo
+            return status, cabecalhos, corpo
         try:
             s.sendall(pedido(2, autorizacao))
-            status, _, corpo = _ler_resposta_rtsp(s)
-            return status, corpo
+            return _ler_resposta_rtsp(s)
         except (OSError, ValueError):
             pass  # algumas câmeras fecham a conexão depois do 401
 
     with socket.create_connection((ip, porta), timeout=TIMEOUT_RTSP) as s:
         s.settimeout(TIMEOUT_RTSP)
         s.sendall(pedido(1, autorizacao))
-        status, _, corpo = _ler_resposta_rtsp(s)
-        return status, corpo
+        return _ler_resposta_rtsp(s)
 
 
 def ler_sdp(sdp):

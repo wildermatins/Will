@@ -37,8 +37,18 @@ Yoosee.
      do `ip route get`), e o script escondia o erro. **Não se sabe se havia VPN.**
 - Não se sabe qual ação fez as portas voltarem. Provavelmente a câmera terminou de
   reiniciar.
-- O usuário recebeu a instrução de rodar `cd ~/Will/camera && python central.py` e mandar
-  as primeiras linhas. **Ainda não respondeu.** Não se sabe se o erro RTSP 400 voltou.
+- **Resultado de 12/12, 12:33 (diagnóstico novo + central):**
+  - Ping de 20 ms. O caminho vai direto pelo Wi-Fi (S20 FE em .117), sem VPN no caminho.
+  - Porta 554 **sem senha: 401**, que é o normal. **Com a senha salva: 400** em `/onvif1` e
+    `/onvif2`. Ou seja, o 400 só aparece quando a senha entra no pedido.
+  - Porta 5000: o pedido cru, sem WS-Security, recebeu resposta vazia. Mesmo assim, a
+    central conectou o motor ("Motor conectado.", 0,86 s). O motor funciona.
+  - Na central, o MediaMTX recebe `400 (Bad Request)` a cada 5 s em `sala` e `sala_leve`, e
+    o gravador para com o mesmo 400.
+- Pela regra da senha Digest (RFC 2617, 3.2.2.5), o 400 é a resposta para um `uri` que
+  não bate com o pedido; senha errada dá 401. Daí duas hipóteses: a câmera ainda se acha
+  no IP antigo, ou espera o endereço sem `:554`. Mas a câmera pode também responder 400 para
+  senha errada. A senha pode ter mudado quando o usuário religou a Conexão NVR.
 - No painel, a **Ronda** deve ficar **desligada** enquanto o rastreamento da câmera estiver
   ligado. Quando a câmera gira sozinha, a contagem de passos da ronda fica errada.
 
@@ -87,7 +97,21 @@ Todos dentro de `camera/`:
     inteira. Depois testa a senha salva em `/onvif1` e `/onvif2`, sem mostrá-la.
   - A 5000 recebe um GetSystemDateAndTime e o script mostra o código e o tempo.
   - Testado com câmera falsa: tudo certo, 400 Bad Request, senha errada, portas
-    fechadas e IP diferente do salvo. **Não testado no celular nem na câmera real.**
+    fechadas e IP diferente do salvo. **Rodou no S20 FE em 12/12, 12:33** (resultado na seção 2).
+- **Investigação do 400 (12/dez, tarde, segunda parte).** Quando a senha salva recebe um
+  código diferente de 200 e 401, o `diagnostico.sh` mostra o `WWW-Authenticate` da câmera e
+  os cabeçalhos do 400. Depois testa três pedidos: uma senha errada de propósito, o
+  endereço sem `:554` e o endereço com o IP antigo .116. No fim, diz numa linha `=>` qual
+  hipótese bate.
+  - O motor no diagnóstico agora é conferido como na central: classe `Onvif`, com a senha
+    salva.
+  - Em `teste_camera.py` entrou `rtsp_describe_completo()`, que devolve também os
+    cabeçalhos e aceita outro `uri`. O `rtsp_describe()` continua igual por fora.
+  - `central.py --reconfigurar`: com um código diferente de 200 e 401, a central não salva
+    mais calada. Pergunta se quer digitar de novo; se não, se quer salvar mesmo assim.
+  - Testado com seis câmeras falsas, uma para cada caso: tudo certo, senha errada com 401,
+    senha errada com 400, só sem `:554`, só com o IP antigo e senha aceita com endereço
+    recusado. **Ainda não rodou na câmera real.**
 - **`diagnostico.sh` (versão anterior)**: conferência da conexão num comando só, sem
   varrer a rede.
 - Em sessões anteriores, e mantido:
@@ -140,29 +164,35 @@ Todos dentro de `camera/`:
 
 ## 6. Próximo passo
 
-O usuário ainda não mandou o resultado da central. Pedir, nesta ordem:
+O `diagnostico.sh` agora investiga o 400 sozinho (sessão de 12/dez, tarde). Pedir ao
+usuário:
 
 ```
 cd ~/Will && git pull origin ccr-a027909f-n6cpe9
 bash ~/Will/camera/diagnostico.sh
-cd ~/Will/camera && python central.py
 ```
 
-O diagnóstico novo já diz se o vídeo vai abrir com a senha salva e mostra a resposta
-inteira se vier 400. Depois, ver os primeiros registros da central:
+E agir conforme a linha `=>` do fim da parte "Investigando o 400":
 
-- **Se aparecer "Motor conectado." e o vídeo vier sem `400 Bad Request`:** está resolvido.
-  Em seguida:
+- **"ACEITA a senha quando o endereço vai sem o ':554'"**: em `central.py`,
+  `url_camera()` deve montar `rtsp://usuario:senha@IP/caminho`, sem a porta. O MediaMTX
+  usa o mesmo endereço no `uri` da senha. Conferir também o `tirar_foto` do teste.
+- **"só aceita com o IP antigo"**: a câmera ainda se acha no .116. Reiniciar a câmera:
+  tirar da tomada por 10 s, esperar uns 2 min e rodar o diagnóstico de novo.
+- **"Uma senha errada recebe a mesma resposta"**: pode ser só a senha. Pedir para conferir
+  a senha da Conexão NVR no Yoosee e rodar `python central.py --reconfigurar`. Agora a
+  central só salva quando aparece "Senha certa!", ou se o usuário pedir para salvar mesmo
+  assim. Se a senha certa também der 400, voltar às duas hipóteses acima.
+- **"Senha errada dá 401, e a salva dá 400"**: a senha foi aceita e o problema é outro.
+  Analisar o `WWW-Authenticate` e os cabeçalhos do 400 que o diagnóstico mostra. Há
+  candidatos: `algorithm`, `qop`, `stale` ou um `uri` em outro formato.
+
+Quando o vídeo voltar, seguir com:
   1. Desligar a **Ronda** no painel, porque o rastreamento da câmera está ligado.
   2. Fixar o IP da câmera no roteador. É uma "reserva de DHCP" pelo endereço MAC, que
      aparece no Yoosee > Informações do dispositivo. Assim o IP não muda mais.
   3. Lembrar o usuário de religar a "VPN sempre ativa" do Tailscale e de apagar a captura
      PCAP do Google Drive.
-- **Se voltar o `400 Bad Request`:**
-  1. Parar a central.
-  2. Rodar `python teste_camera.py --ip 192.168.0.101 --sem-foto` e ver a resposta RTSP
-     completa (OPTIONS/DESCRIBE) com a senha.
-  3. Depois `python central.py --reconfigurar`, com a senha da Conexão NVR, e só seguir se
-     aparecer **"Senha certa!"**.
-- **Se as portas voltarem a recusar:** anotar a hora e o que aconteceu antes (rastreamento
-  ligado, celular reiniciado, queda de luz) e rodar `bash ~/Will/camera/diagnostico.sh`.
+
+Se as portas voltarem a recusar: anotar a hora e o que aconteceu antes (rastreamento
+ligado, celular reiniciado, queda de luz) e rodar o diagnóstico.
